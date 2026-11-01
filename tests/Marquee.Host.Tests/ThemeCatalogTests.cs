@@ -15,6 +15,52 @@ public sealed class ThemeCatalogTests : IDisposable
     public void Dispose() => _dir.Dispose();
 
     [Fact]
+    public void Import_work_folders_are_never_themes_even_with_a_layout()
+    {
+        Theme("user", ".marquee-import-abandoned");
+        Theme("user", "real");
+        Assert.Equal(["real"], ThemeCatalog.List([User])[0].Select(t => t.Name));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Catalog_recovers_a_backup_or_keeps_a_published_replacement(bool published)
+    {
+        var work = Path.Combine("user", ".marquee-import-" + Guid.NewGuid().ToString("N"));
+        Theme(work, "backup");
+        Theme(work, "staged");
+        _dir.Write(Path.Combine(work, "destination"), "mine");
+        if (published) _dir.Write(Path.Combine("user", "mine", "layout.yaml"), "new layout");
+        var theme = Assert.Single(ThemeCatalog.List([User])[0]);
+        Assert.Equal("mine", theme.Name);
+        Assert.Equal(published ? "new layout" : "canvas: {}\n", File.ReadAllText(Path.Combine(theme.Folder, "layout.yaml")));
+        Assert.False(Directory.Exists(_dir.File(work)));
+        Assert.Single(ThemeCatalog.List([User])[0]);
+    }
+
+    [Fact]
+    public void Lookup_recovers_before_the_engine_resolves_its_active_theme()
+    {
+        var work = Path.Combine("user", ".marquee-import-" + Guid.NewGuid().ToString("N"));
+        Theme(work, "backup");
+        _dir.Write(Path.Combine(work, "destination"), "mine");
+        var locator = new ThemeLocator([User], Installed);
+        Assert.True(locator.TryLocate("mine", out var found, out _));
+        Assert.Equal(Path.Combine(User, "mine"), found);
+        Assert.False(Directory.Exists(_dir.File(work)));
+    }
+
+    [Fact]
+    public void Catalog_removes_orphaned_staging_without_a_backup()
+    {
+        var work = Path.Combine("user", ".marquee-import-" + Guid.NewGuid().ToString("N"));
+        Theme(work, "staged");
+        Assert.Empty(ThemeCatalog.List([User])[0]);
+        Assert.False(Directory.Exists(_dir.File(work)));
+    }
+
+    [Fact]
     public void Each_folder_lists_its_themes_by_name_in_the_order_the_folders_come()
     {
         Theme("user", "zebra");

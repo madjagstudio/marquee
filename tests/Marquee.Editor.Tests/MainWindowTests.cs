@@ -1,4 +1,7 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Marquee.Editor.Model;
@@ -15,6 +18,62 @@ public class MainWindowTests
     /// Where the layout check saves its picture, when set: a folder outside the repository. Fonts and DPI vary from PC
     /// to PC, so the picture is for looking at, not a snapshot to compare.
     const string SnapshotFolderVariable = "MARQUEE_EDITOR_SNAPSHOT_DIR";
+
+    [Fact]
+    public void Zoom_buttons_highlight_only_the_active_preset_and_keep_it_when_clicked_again() => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        var ui = SynchronizationContext.Current!;
+        var workspace = EditorWorkspace.Open(environment.AddTheme("mine"), environment.Environment, ui)!;
+        var window = OffScreen(new MainWindow(new MainViewModel(environment.Environment, workspace, ui)));
+        try
+        {
+            window.Show();
+            Sta.Pump();
+            var buttons = Descendants(window).OfType<Button>()
+                .Where(button => button.Command == window.Model.ZoomCommand)
+                .ToDictionary(button => (string)button.CommandParameter);
+            Assert.Equal(3, buttons.Count);
+
+            void AssertActive(string? active)
+            {
+                window.UpdateLayout();
+                Sta.Pump();
+                foreach (var (preset, button) in buttons)
+                {
+                    Assert.Same(window.FindResource(preset == active ? "Red" : "Clear"), button.BorderBrush);
+                    Assert.Same(window.FindResource(preset == active ? "SelectionFill" : "Clear"), button.Background);
+                }
+            }
+
+            AssertActive("Fit");
+            foreach (var preset in new[] { "Actual", "Double", "Fit" })
+            {
+                window.Model.ZoomCommand.Execute(preset);
+                AssertActive(preset);
+                var peer = new ButtonAutomationPeer(buttons[preset]);
+                ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
+                AssertActive(preset);
+            }
+
+            window.Model.Canvas.Zoom = 1.2;
+            AssertActive(null);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            yield return child;
+            foreach (var descendant in Descendants(child)) yield return descendant;
+        }
+    }
 
     [Fact]
     public void The_window_opens_draws_a_frame_and_closes_cleanly() => Sta.Run(() =>

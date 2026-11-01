@@ -21,6 +21,8 @@
     <InternalsVisibleTo Include="Marquee.Cli.Tests" />
     <!-- The theme editor's import tests do the same for AssetChecks, so a busy machine can't change a result. -->
     <InternalsVisibleTo Include="Marquee.Editor.Model.Tests" />
+    <!-- Editor sharing tests use fixed shader/video validation probes too. -->
+    <InternalsVisibleTo Include="Marquee.Editor.Tests" />
     <!-- tools/Marquee.MakeClip compiles in the tests' ClipWriter, which calls Media Foundation through Core's interop. -->
     <InternalsVisibleTo Include="Marquee.MakeClip" />
   </ItemGroup>

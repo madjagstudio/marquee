@@ -76,6 +76,9 @@ public sealed class PropertiesViewModel : ObservableObject
         SaveAsStyleCommand = new RelayCommand(SaveAsStyle, () => CanEdit && Model is { Target: PropertyTargetKind.Widgets, Widgets.Count: 1 });
     }
 
+    /// Raised before an explicit selection change, while the rows still write to the old target.
+    public event EventHandler? TargetChanging;
+
     public EditorSession? Session => _workspace?.Session;
 
     /// The panel's model for the selection now; null with no theme open.
@@ -216,6 +219,7 @@ public sealed class PropertiesViewModel : ObservableObject
     {
         Detach();
         _workspace = workspace;
+        workspace.Session.SelectionChanging += OnSelectionChanging;
         workspace.Session.Changed += OnSessionChanged;
         workspace.Values.Updated += OnValuesUpdated;
         PropertyChoices.Forget();
@@ -227,6 +231,7 @@ public sealed class PropertiesViewModel : ObservableObject
         if (_workspace is not { } workspace) return;
         // A drag cut short by closing the theme: what it made is saved.
         EndDrag();
+        workspace.Session.SelectionChanging -= OnSelectionChanging;
         workspace.Session.Changed -= OnSessionChanged;
         workspace.Values.Updated -= OnValuesUpdated;
         _workspace = null;
@@ -293,6 +298,8 @@ public sealed class PropertiesViewModel : ObservableObject
     }
 
     internal TimeLocale? Locale => Session?.Locale;
+
+    void OnSelectionChanging(object? sender, EventArgs e) => TargetChanging?.Invoke(this, EventArgs.Empty);
 
     void OnSessionChanged(object? sender, SessionChanges changes)
     {

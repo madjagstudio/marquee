@@ -13,4 +13,9 @@
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="../../themes/**/*.yaml" Link="BundledFormats/Themes/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/Marquee.Editor.Model/Modules/*.yaml" Link="BundledFormats/Modules/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Marquee.Core.Tests/Editing/Fixtures/example-*.yaml" Link="BundledFormats/Examples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

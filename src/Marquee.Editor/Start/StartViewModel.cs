@@ -16,13 +16,14 @@ namespace Marquee.Editor.Start;
 
 public sealed record StartChoice(string Id, string Name);
 
-public sealed class StartViewModel : IDisposable
+public sealed class StartViewModel : Marquee.Editor.Mvvm.ObservableObject, IDisposable
 {
     readonly EditorEnvironment _environment;
     readonly ValueSources _values;
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1d / 15) };
     readonly Stopwatch _clock = Stopwatch.StartNew();
     bool _disposed;
+    bool _isImporting;
     public StartViewModel(EditorEnvironment environment)
     {
         _environment = environment;
@@ -50,6 +51,23 @@ public sealed class StartViewModel : IDisposable
     public string Screen => Strings.ScreenTag(Orientation.IsPortrait() ? Strings.StartPortrait : Strings.StartLandscape, Orientation.CanvasSize().Width, Orientation.CanvasSize().Height);
     public IReadOnlyList<LiveThemeTile> Tiles { get; }
     public string? ChosenFolder { get; private set; }
+    public bool IsImporting => _isImporting;
+    public bool CanImport => !_disposed && !_isImporting;
+    public async Task<bool> ImportThemeAsync()
+    {
+        if (!CanImport) return false;
+        _isImporting = true; Raise(nameof(IsImporting)); Raise(nameof(CanImport));
+        try
+        {
+            if (await new ThemeImportFlow(_environment).RunAsync() is not { } folder || _disposed) return false;
+            ChosenFolder = folder;
+            return true;
+        }
+        finally
+        {
+            _isImporting = false; Raise(nameof(IsImporting)); Raise(nameof(CanImport));
+        }
+    }
     public string Create(string id, string name)
     {
         var choice = Choices.Single(choice => choice.Id == id);
@@ -61,6 +79,7 @@ public sealed class StartViewModel : IDisposable
     }
     public bool Choose(StartChoice choice)
     {
+        if (!CanImport) return false;
         var source = Path.Combine(_environment.InstalledThemes, choice.Id);
         var suggested = Path.GetFileName(_environment.Opening.CopyFolderFor(source));
         if (_environment.Dialogs.AskCopyName(choice.Name, suggested, _environment.Opening.CopyNameProblem) is not { } name) return false;
@@ -70,6 +89,7 @@ public sealed class StartViewModel : IDisposable
     }
     public bool OpenYours()
     {
+        if (!CanImport) return false;
         ChosenFolder = _environment.Dialogs.PickOpenFolder();
         return ChosenFolder is not null;
     }
@@ -94,5 +114,6 @@ public sealed class StartViewModel : IDisposable
         _disposed = true; Stop(); _timer.Tick -= Tick;
         foreach (var tile in Tiles) tile.Dispose();
         _values.Dispose();
+        Raise(nameof(CanImport));
     }
 }

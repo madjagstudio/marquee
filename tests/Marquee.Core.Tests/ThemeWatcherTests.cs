@@ -26,6 +26,39 @@ public class ThemeWatcherTests
         public ThemeWatcher Watch(string folder) => new(folder, Loaded.Add, Failed.Add);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Replacing_or_recreating_the_folder_reloads_and_keeps_watching(bool delete)
+    {
+        using var folder = new TempTheme(Fill("#FF0000"));
+        using var backup = new TempFolder();
+        var events = new Events();
+        using var watcher = events.Watch(folder.Folder);
+        watcher.Start();
+        if (delete) Directory.Delete(folder.Folder, recursive: true);
+        else Directory.Move(folder.Folder, backup.File("old"));
+        // Let a reload observe the gap, then publish the replacement.
+        Assert.True(events.Failed.TryTake(out _, Timeout));
+        Directory.CreateDirectory(folder.Folder);
+        folder.Write(Fill("#0000FF"));
+        TakeColor(SKColors.Blue);
+        folder.Write(Fill("#00FF00"));
+        TakeColor(SKColors.Lime);
+
+        void TakeColor(SKColor expected)
+        {
+            var end = DateTime.UtcNow + Timeout;
+            while (events.Loaded.TryTake(out var theme, end - DateTime.UtcNow))
+            {
+                using (theme)
+                    if (((FillLayer)theme.Spec.Background[0]).Paint == new SolidPaint(expected)) return;
+                if (DateTime.UtcNow >= end) break;
+            }
+            Assert.Fail("No reload with the expected color after replacing the folder or saving again.");
+        }
+    }
+
     [Fact]
     public void Reload_reports_a_good_theme()
     {

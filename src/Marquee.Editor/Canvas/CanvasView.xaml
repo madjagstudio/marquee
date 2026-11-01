@@ -15,6 +15,7 @@
          than the window. The overlay sits exactly over it, so both share the view's coordinates. The margin is
          CanvasView.Gutter on each side. -->
     <ScrollViewer x:Name="Scroller"
+                  PreviewMouseWheel="OnPreviewMouseWheel"
                   HorizontalScrollBarVisibility="Auto"
                   VerticalScrollBarVisibility="Auto"
                   Focusable="False">

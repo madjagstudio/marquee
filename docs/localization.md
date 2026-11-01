@@ -17,7 +17,11 @@ Each entry has a name (`NoSupportedScreens`) and an English value. Values with p
 or a frame count, use numbered placeholders: `Sent {0} to {1}.` The `<comment>` beside an entry says what each
 placeholder holds. Some placeholders carry a number format, such as `{1:F1}`; keep the format as it is.
 
-Messages from the libraries (`Marquee.Core` and the sensor providers), such as theme errors, are still English only.
+Theme sharing's text in the editor, tray and CLI is in the resources too.
+Keep `--name` and `--replace` as they are.
+
+Messages from the libraries (`Marquee.Core`, the theme-sharing library and the sensor providers), including
+parser and validator diagnostics, are English only, even where the editor or CLI text around them is translated.
 
 ## Adding a language
 

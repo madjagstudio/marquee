@@ -3,10 +3,13 @@
  xmlns:res="clr-namespace:Marquee.Editor.Resources" Title="{x:Static res:Strings.NewTheme}" Width="920" Height="490" WindowStartupLocation="CenterOwner">
  <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="/MarqueeEditor;component/Theme/MadJag.xaml" /></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
  <StackPanel Margin="16">
+  <StackPanel.Resources><BooleanToVisibilityConverter x:Key="BooleanVisibility" /></StackPanel.Resources>
   <TextBlock Text="{Binding Screen}" Margin="0,0,0,20" />
-  <ItemsControl ItemsSource="{Binding Tiles}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+  <ItemsControl ItemsSource="{Binding Tiles}" IsEnabled="{Binding CanImport}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
    <ItemsControl.ItemTemplate><DataTemplate><Button Click="OnChoose" Margin="4" Padding="8" ToolTip="{x:Static res:Strings.StartThemeTip}"><StackPanel><Image Source="{Binding Bitmap}" Stretch="None" /><TextBlock Text="{Binding Name}" Margin="0,6,0,0" /></StackPanel></Button></DataTemplate></ItemsControl.ItemTemplate>
   </ItemsControl>
-  <Button Content="{x:Static res:Strings.OpenYourTheme}" Click="OnOpen" ToolTip="{x:Static res:Strings.OpenYourThemeTip}" HorizontalAlignment="Left" Margin="4,20,4,4" />
+  <Button Content="{x:Static res:Strings.OpenYourTheme}" Click="OnOpen" IsEnabled="{Binding CanImport}" ToolTip="{x:Static res:Strings.OpenYourThemeTip}" HorizontalAlignment="Left" Margin="4,20,4,4" />
+  <Button Content="{x:Static res:Strings.StartImport}" Click="OnImport" IsEnabled="{Binding CanImport}" ToolTip="{x:Static res:Strings.StartImportTip}" HorizontalAlignment="Left" Margin="4" />
+  <TextBlock Text="{x:Static res:Strings.ImportBusy}" Visibility="{Binding IsImporting, Converter={StaticResource BooleanVisibility}}" Margin="4" />
  </StackPanel>
 </Window>

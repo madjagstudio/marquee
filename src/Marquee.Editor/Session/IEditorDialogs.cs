@@ -1,6 +1,9 @@
 using Marquee.Editor.Model;
+using Marquee.Core.Themes.Validation;
 
 namespace Marquee.Editor.Session;
+
+public sealed record ThemeImportChoice(string Name, bool Replace);
 
 /// What to do with a theme the editor can't save (ThemeAccess.ReadOnly).
 public enum CopyChoice
@@ -20,6 +23,13 @@ public enum CopyChoice
 /// (the Dialogs folder).
 public interface IEditorDialogs
 {
+    string? PickThemeImportFile();
+    ThemeImportChoice? AskThemeImportName(string suggestedName, bool nameExists, Func<string, string?> nameProblem);
+
+    /// A selected destination authorizes overwrite of that file; null cancels without authorizing a write.
+    string? PickThemeExportFile(string suggestedFileName);
+    void ShowThemeReport(ThemeReport report);
+
     string? AskModuleName(string suggested, Func<string, string?> problem) => null;
     string? PickOpenFolder() => null;
     /// Asks for a named style, checking each edit; null when cancelled.

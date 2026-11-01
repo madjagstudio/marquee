@@ -102,13 +102,15 @@ public class PropertiesPanelTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Transparency_uses_percentages_and_preserves_yaml_fractions(bool background) => Sta.Run(() =>
+    public void Widget_opacity_uses_percentages_and_preserves_yaml_fractions(bool background) => Sta.Run(() =>
     {
         using var environment = new TestEnvironment();
         using var editor = new OpenEditor(environment, environment.AddTheme("percent", TestEnvironment.Layout));
         if (background) editor.Model.Layers.SelectBackground(0);
         else Select(editor, "widgets[0]");
         var row = Row(editor, background ? "opacity" : "style.opacity");
+        Assert.Equal("Widget opacity", row.PlainLabel);
+        Assert.Contains("Sets the opacity of the whole widget or layer, including its colours and contents. 0% hides it; 100% is fully opaque.", row.Help);
         Assert.Equal("100", row.Text);
         Assert.Contains("100%", row.Help);
         Assert.Equal("%", row.Unit);
@@ -128,6 +130,90 @@ public class PropertiesPanelTests
         Assert.Equal("25", row.Text);
         Assert.Equal(25, row.Number);
         Assert.Equal("%", row.Unit);
+        foreach (var (percent, fraction) in new[] { ("0", "0"), ("100", "1") })
+        {
+            row.Text = percent;
+            Assert.True(row.Commit());
+            var path = background ? "background[0].opacity" : "widgets[0].style.opacity";
+            Assert.True(editor.Session.Document.TryGetScalar(P(path), out var stored));
+            Assert.Equal(fraction, stored);
+            Assert.Equal(percent, row.Text);
+        }
+    });
+
+    [Theory]
+    [InlineData("#FF000080", "#FF0000 · 50%")]
+    [InlineData("#FF0000", "#FF0000")]
+    [InlineData("#FF0000FF", "#FF0000")]
+    [InlineData("transparent", "Transparent")]
+    [InlineData("#F00", "#FF0000")]
+    [InlineData("#FF0000FE", "#FF0000 · 100%")]
+    public void Colour_summary_formats_without_rewriting_the_colour(string color, string summary) => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        using var editor = Open(environment);
+        Select(editor, "widgets[0]");
+        var row = Row(editor, "style.color");
+        row.CommitColor(color);
+        var before = Text(editor);
+        Assert.Equal(summary, row.ColorSummary);
+        Assert.Equal(color, row.Text);
+        Assert.Equal(before, Text(editor));
+        Assert.True(editor.Session.Document.TryGetScalar(P("widgets[0].style.color"), out var stored));
+        Assert.Equal(color, stored);
+    });
+
+    [Fact]
+    public void Colour_summary_is_empty_for_invalid_text_mixed_values_and_other_editors() => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        using var editor = Open(environment);
+        Select(editor, "widgets[0]");
+        var row = Row(editor, "style.color");
+        row.Text = "not a colour";
+        Assert.True(row.HasError);
+        Assert.Empty(row.ColorSummary);
+        row.Revert();
+        Select(editor, "widgets[0]", "widgets[1]");
+        Assert.True(Row(editor, "style.color").IsMixed);
+        Assert.Empty(Row(editor, "style.color").ColorSummary);
+        Assert.Empty(Row(editor, "style.opacity").ColorSummary);
+    });
+
+    [Fact]
+    public void Paint_summary_distinguishes_solid_gradient_and_inherited_colours() => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        using var editor = Open(environment);
+        Select(editor, "widgets[3]");
+        Assert.True(Row(editor, "style.fill").IsGradient);
+        Assert.Empty(Row(editor, "style.fill").ColorSummary);
+
+        var panel = Select(editor, "widgets[4]");
+        panel.StyleChoice = "meter";
+        var fill = Row(editor, "style.fill");
+        Assert.True(fill.IsDefault);
+        Assert.Equal("#336699", fill.ColorSummary);
+        fill.CommitColor("#FF000080");
+        Assert.Equal("#FF0000 · 50%", fill.ColorSummary);
+        fill.ResetCommand.Execute(null);
+        Assert.Equal("#336699", Row(editor, "style.fill").ColorSummary);
+        Assert.True(Row(editor, "style.fill").IsDefault);
+    });
+
+    [Fact]
+    public void Colour_summary_follows_edits_and_undo() => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        using var editor = Open(environment);
+        editor.Session.Select([P("widgets[0]")]);
+        var row = editor.Model.Properties.Row("style.color")!;
+        Assert.Equal("#FF0000", row.ColorSummary);
+        row.CommitColor("#FF000080");
+        Assert.Equal("#FF0000 · 50%", row.ColorSummary);
+        Assert.Equal("#FF000080", row.Text);
+        Assert.True(editor.Session.Undo());
+        Assert.Equal("#FF0000", editor.Model.Properties.Row("style.color")!.ColorSummary);
     });
 
     [Fact]

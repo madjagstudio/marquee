@@ -108,13 +108,28 @@ public static class UnusedFiles
     const string LinkedReason = "It is a link, or in a linked folder, so it may be a file somewhere else.";
 
     /// The full paths of the files every single value in `layoutText` names inside the theme folder (see the class).
-    static HashSet<string> Named(string root, string layoutText)
+    internal static HashSet<string> Named(string root, string layoutText)
     {
         var named = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var text in Scalars(LayoutDocument.Open(layoutText).ValueAt(YamlPath.Root)))
             if (ThemePaths.Resolve(root, text) is { } full)
                 named.Add(full);
         return named;
+    }
+
+    /// Existing files named by the same conservative scan as Clean up, with normalized relative paths. Hidden files
+    /// are included so an exporter can refuse them explicitly. Never look through a link to discover references.
+    internal static IReadOnlyList<string> ReferencedFiles(string themeFolder, string layoutText)
+    {
+        var root = Root(themeFolder);
+        var files = new List<string>();
+        foreach (var full in Named(root, layoutText))
+        {
+            if (ReparseTags.Windows.FirstLink(full) is { } link) throw ReparseTags.Refusal(full, link, "read");
+            if (ThemePaths.Attributes(full) is { } attributes && !attributes.HasFlag(FileAttributes.Directory))
+                files.Add(ThemePaths.Relative(root, full)!);
+        }
+        return files.Order(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     static IEnumerable<string> Scalars(YamlValue? value) => value switch

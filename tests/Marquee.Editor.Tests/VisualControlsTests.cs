@@ -12,6 +12,93 @@ public class VisualControlsTests
 {
     const string TextTheme = "canvas: { orientation: landscape }\nwidgets: [{ type: text, at: [0, 0], size: [300, 100], text: Hello }]\n";
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Widget_opacity_label_and_tooltip_explain_both_endpoints(bool background) => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        using var editor = new OpenEditor(environment, environment.AddTheme("opacity"));
+        if (background) editor.Model.Layers.SelectBackground(0);
+        else editor.Session.Select([OpenEditor.P("widgets[0]")]);
+        var window = Show(editor.Model.Properties);
+        try
+        {
+            var row = editor.Model.Properties.Row(background ? "opacity" : "style.opacity")!;
+            var label = Assert.Single(Walk(window).OfType<TextBlock>(), b => b.IsVisible
+                && ReferenceEquals(b.DataContext, row) && b.Text == "Widget opacity");
+            var tooltip = Assert.IsType<string>(label.ToolTip);
+            Assert.Contains("0% hides it", tooltip);
+            Assert.Contains("100% is fully opaque", tooltip);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData("widgets[0]", "style.color", "#FF0000")]
+    [InlineData("widgets[4]", "style.fill", "#336699")]
+    public void Colour_summaries_are_visible_and_refresh_after_edits_and_undo(string widget, string name, string initial) => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        using var editor = PropertiesPanelTests.Open(environment);
+        editor.Session.Select([OpenEditor.P(widget)]);
+        if (name == "style.fill") editor.Model.Properties.StyleChoice = "meter";
+        var window = Show(editor.Model.Properties);
+        try
+        {
+            ((FrameworkElement)window.Content).Width = 340;
+            window.Width = 356; Sta.Pump();
+            CheckSummary(initial);
+            var row = editor.Model.Properties.Row(name)!;
+            row.Text = "#FF000080"; Sta.Pump();
+            CheckSummary("#FF0000 · 50%");
+            Assert.True(row.Commit()); Sta.Pump();
+            CheckSummary("#FF0000 · 50%");
+            Assert.True(editor.Session.Undo()); Sta.Pump();
+            CheckSummary(initial);
+            Assert.DoesNotContain(Walk(window).OfType<TextBox>(), b => b.IsVisible && ReferenceEquals(b.DataContext, row));
+        }
+        finally { window.Close(); }
+
+        void CheckSummary(string expected)
+        {
+            var summary = Assert.Single(Walk(window).OfType<TextBlock>(), b => b.IsVisible
+                && b.DataContext is PropertyRowViewModel r && r.Name == name && b.Text == expected);
+            Assert.Equal(expected, summary.ToolTip);
+            Assert.Equal(TextTrimming.CharacterEllipsis, summary.TextTrimming);
+            Assert.True(summary.ActualWidth > 0);
+            Assert.Single(Buttons(window, name), b => b.Name == "SwatchButton" && b.ActualWidth >= 20);
+            var row = editor.Model.Properties.Row(name)!;
+            if (row.CanReset)
+                Assert.Contains(Walk(window).OfType<Button>(), b => b.IsVisible && b.ActualWidth > 0 && b.Command == row.ResetCommand);
+        }
+    });
+
+    [Fact]
+    public void Gradient_paint_keeps_its_controls_without_a_single_colour_summary() => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        using var editor = PropertiesPanelTests.Open(environment);
+        editor.Session.Select([OpenEditor.P("widgets[3]")]);
+        var window = Show(editor.Model.Properties);
+        try
+        {
+            ((FrameworkElement)window.Content).Width = 340;
+            window.Width = 356; Sta.Pump();
+            var row = editor.Model.Properties.Row("style.fill")!;
+            var summary = Assert.Single(Walk(window).OfType<TextBlock>(), b => b.Name == "ColorSummary" && ReferenceEquals(b.DataContext, row));
+            Assert.False(summary.IsVisible);
+            Assert.Empty(summary.Text);
+            Assert.Single(Buttons(window, "style.fill"), b => b.Name == "EditGradient" && b.IsEnabled && b.ActualWidth > 0);
+            row.UseGradient = false; Sta.Pump();
+            Assert.Contains(Walk(window).OfType<TextBlock>(), b => b.IsVisible && ReferenceEquals(b.DataContext, row) && b.Text == "#000000");
+            Assert.True(editor.Session.Undo()); Sta.Pump();
+            Assert.Empty(editor.Model.Properties.Row("style.fill")!.ColorSummary);
+            Assert.DoesNotContain(Walk(window).OfType<TextBlock>(), b => b.IsVisible && b.Name == "ColorSummary" && ReferenceEquals(b.DataContext, row));
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public void Rule_and_size_sliders_show_their_current_values_and_units_beside_them() => Sta.Run(() =>
     {

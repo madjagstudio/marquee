@@ -54,6 +54,10 @@ public readonly record struct Hsva(double H, double S, double V, double A)
 /// Colours written as layout.yaml writes them: "#RGB", "#RRGGBB", "#RRGGBBAA" with the alpha last, or "transparent".
 public static class ColorText
 {
+    /// The stored alpha rounded for display; reading it never changes the colour.
+    public static int OpacityPercent(Color color) =>
+        (int)Math.Round(color.A * 100.0 / 255, MidpointRounding.AwayFromZero);
+
     public static bool TryParse(string? text, out Color color)
     {
         color = default;

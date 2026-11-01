@@ -10,6 +10,7 @@ using Marquee.Editor.Model;
 using Marquee.Editor.Model.Values;
 using Marquee.Editor.Mvvm;
 using Marquee.Editor.Properties;
+using Marquee.Editor.Resources;
 
 namespace Marquee.Editor.Controls;
 
@@ -120,19 +121,41 @@ public partial class TemplateTextBox : UserControl
         button.Click += (_, _) =>
         {
             var menu = new ContextMenu();
-            var choices = token.Kind switch
-            {
-                TokenKind.Time => _times, TokenKind.Date => _dates,
-                _ => new List<FormatChoice> { new("0", "0 decimals"), new("0.0", "1 decimal"), new("0.00", "2 decimals") },
-            };
-            // Helper-based readings retain their helper; changing them to numeric format would be invalid.
-            if (token.Kind != TokenKind.Reading || !TextTemplate.Write([token]).Contains('|'))
-                foreach (var choice in choices)
+            var ownValue = ValueSource is not null && token.Key == "0";
+            if (token.Kind is TokenKind.Time or TokenKind.Date)
+                foreach (var choice in token.Kind == TokenKind.Time ? _times : _dates)
                 {
                     var item = new MenuItem { Header = choice.Label, ToolTip = "Use this format for this value." };
                     item.Click += (_, _) => ReplaceChip(chip, TextTemplate.ChangeTokenFormat(token, choice.Pattern));
                     menu.Items.Add(item);
                 }
+            if (TextTemplate.CanChangeTokenDecimals(token))
+            {
+                var labels = new[] { Strings.ChipZeroDecimals, Strings.ChipOneDecimal, Strings.ChipTwoDecimals, Strings.ChipThreeDecimals };
+                for (var decimals = 0; decimals <= 3; decimals++)
+                {
+                    var places = decimals;
+                    var item = new MenuItem { Header = labels[places], ToolTip = Strings.DisplayDecimalsTip };
+                    item.Click += (_, _) => ReplaceChip(chip, [TextTemplate.ChangeTokenDecimals(token, places, ownValue)]);
+                    menu.Items.Add(item);
+                }
+                var defaults = new MenuItem { Header = Strings.DisplayDefaultDecimals, ToolTip = Strings.DisplayDecimalsTip };
+                defaults.Click += (_, _) => ReplaceChip(chip, [TextTemplate.ChangeTokenDecimals(token, null, ownValue)]);
+                menu.Items.Add(defaults);
+                var canScale = TextTemplate.CanChangeTokenScale(token, ownValue);
+                var scaleMenu = new MenuItem { Header = Strings.DisplayScaleLabel, IsEnabled = canScale,
+                    ToolTip = canScale ? Strings.ChipScaleTip : ownValue ? Strings.ChipCustomScaleHelp : Strings.ChipAmbiguousScaleHelp };
+                ToolTipService.SetShowOnDisabled(scaleMenu, true);
+                foreach (var scale in Enum.GetValues<DisplayScale>())
+                {
+                    var item = new MenuItem { Header = scale == DisplayScale.None ? Strings.DisplayScaleNone : Strings.DisplayScaleThousand,
+                        IsCheckable = true, IsChecked = canScale && TextTemplate.TokenScale(token, ownValue) == scale,
+                        ToolTip = Strings.ChipScaleTip };
+                    item.Click += (_, _) => ReplaceChip(chip, [TextTemplate.ChangeTokenScale(token, scale, ownValue)]);
+                    scaleMenu.Items.Add(item);
+                }
+                menu.Items.Add(scaleMenu);
+            }
             var remove = new MenuItem { Header = "Remove value", ToolTip = "Remove this whole value from the text." };
             remove.Click += (_, _) => { chip.SiblingInlines.Remove(chip); Publish(); };
             menu.Items.Add(remove);
@@ -152,14 +175,22 @@ public partial class TemplateTextBox : UserControl
         chip.SiblingInlines.Remove(chip);
         _updating = false;
         Publish();
+        Commit();
     }
 
     string Label(TemplatePart.Token token)
     {
+        var ownValue = token.Key == "0" && ValueSource is not null;
+        var scaled = TextTemplate.TokenScale(token, ownValue) == DisplayScale.DivideBy1000;
+        var nameKey = scaled && !ownValue ? NumericDisplay.ReadSource(token.Key).BaseSource : token.Key;
         // In value-widget spans {0} reads the owning widget's source. This substitution is display-only.
-        if (token.Key == "0" && ValueSource is { } source) token = token with { Key = source };
+        if (ownValue && ValueSource is { } source)
+        {
+            token = token with { Key = source };
+            nameKey = source;
+        }
         var name = token.Kind switch { TokenKind.Time => "Time", TokenKind.Date => "Date",
-            _ => ValuePicker.Read(token.Key) is PickedValue.Number ? "Number" : SensorNames.InText(token.Key) };
+            _ => ValuePicker.Read(nameKey) is PickedValue.Number ? "Number" : SensorNames.InText(nameKey) };
         if (token.Kind == TokenKind.Reading && Sources is { } sources)
         {
             var keys = Marquee.Core.Expressions.Template.Parse(TextTemplate.Write([token])).Keys;
@@ -167,7 +198,7 @@ public partial class TemplateTextBox : UserControl
             if (rows.Any(row => row.Source == ValueSourceKind.Sample || row.Stale || row.Value is null)) return name + " — no reading here";
             var entries = rows.ToDictionary(row => row.Key, row => new SensorEntry(row.Value!.Value, DateTimeOffset.UtcNow, null, []));
             var rendered = Marquee.Core.Expressions.Template.Parse(TextTemplate.Write([token])).Render(SensorSnapshot.Of(DateTimeOffset.UtcNow, entries), Locale).Text;
-            return name + " " + rendered + (!TextTemplate.Write([token]).Contains('|')
+            return name + " " + rendered + (!scaled && !TextTemplate.Write([token]).Contains('|')
                 && SensorNames.For(token.Key).Unit is { } unit ? " " + unit : "");
         }
         if (token.Kind == TokenKind.Reading) return name + " — no reading here";

@@ -6,6 +6,156 @@ namespace Marquee.Editor.Model.Tests;
 
 public class TextTemplateTests
 {
+    static TemplatePart.Token Token(string text) => Assert.IsType<TemplatePart.Token>(Assert.Single(TextTemplate.Parse(text)));
+
+    [Theory]
+    [InlineData("gpu.clock", false)]
+    [InlineData("0", true)]
+    public void Existing_comma_scale_is_preserved_by_decimals_and_removed_by_none(string key, bool ownValue)
+    {
+        var token = Token("{" + key + ":0,.00}");
+        Assert.Equal(DisplayScale.DivideBy1000, TextTemplate.TokenScale(token, ownValue));
+        Assert.Equal(token, TextTemplate.ChangeTokenScale(token, DisplayScale.DivideBy1000, ownValue));
+        token = TextTemplate.ChangeTokenDecimals(token, 1, ownValue);
+        Assert.Equal("{" + key + ":0,.0}", TextTemplate.Write([token]));
+        token = TextTemplate.ChangeTokenScale(token, DisplayScale.None, ownValue);
+        Assert.Equal("{" + key + ":0.0}", TextTemplate.Write([token]));
+        token = TextTemplate.ChangeTokenScale(token, DisplayScale.DivideBy1000, ownValue);
+        Assert.Equal(DisplayScale.DivideBy1000, TextTemplate.TokenScale(token, ownValue));
+        Assert.False(token.Key.Contains("/ 1000") && token.Format!.Contains(','));
+    }
+
+    [Theory]
+    [InlineData("{gpu.clock:0.00}", false, "{gpu.clock:0.##}")]
+    [InlineData("{gpu.clock:0,.00}", false, "{gpu.clock:0,.##}")]
+    [InlineData("{a * b / 1000:0.00}", false, "{a * b / 1000:0.##}")]
+    [InlineData("{0:0,.00}", true, "{0:0,.##}")]
+    public void Default_decimals_preserve_the_existing_scale(string text, bool ownValue, string expected) =>
+        Assert.Equal(expected, TextTemplate.Write([TextTemplate.ChangeTokenDecimals(Token(text), null, ownValue)]));
+
+    [Fact]
+    public void A_handwritten_product_division_is_already_scaled()
+    {
+        var token = Token("{a * b / 1000:0.00}");
+        Assert.True(TextTemplate.CanChangeTokenScale(token, false));
+        Assert.Equal(DisplayScale.DivideBy1000, TextTemplate.TokenScale(token, false));
+        Assert.Equal(token, TextTemplate.ChangeTokenScale(token, DisplayScale.DivideBy1000, false));
+        Assert.Equal("{a * b:0.00}", TextTemplate.Write([TextTemplate.ChangeTokenScale(token, DisplayScale.None, false)]));
+    }
+
+    [Theory]
+    [InlineData("{a + b / 1000}")]
+    [InlineData("{max(a / 1000, b)}")]
+    [InlineData("{a / 1000 / 1000}")]
+    [InlineData("{a / 1000:0,.00}")]
+    [InlineData("{a:0,,.00}")]
+    public void Ambiguous_scaling_cannot_be_applied_twice(string text)
+    {
+        var token = Token(text);
+        Assert.False(TextTemplate.CanChangeTokenScale(token, false));
+        Assert.Equal(token, TextTemplate.ChangeTokenScale(token, DisplayScale.DivideBy1000, false));
+        Assert.Equal(token, TextTemplate.ChangeTokenScale(token, DisplayScale.None, false));
+    }
+
+    [Fact]
+    public void Scaling_one_reading_preserves_other_tokens_literals_and_lossless_spelling()
+    {
+        const string original = "{{Clock}} { gpu.clock :0.00} GHz / {cpu.temp:0.0} degrees";
+        var parts = TextTemplate.Parse(original).ToList();
+        var token = Assert.IsType<TemplatePart.Token>(parts[1]);
+        parts[1] = TextTemplate.ChangeTokenScale(token, DisplayScale.DivideBy1000, false);
+        const string scaled = "{{Clock}} { (gpu.clock) / 1000 :0.00} GHz / {cpu.temp:0.0} degrees";
+        Assert.Equal(scaled, TextTemplate.Write(parts));
+        parts = TextTemplate.Parse(TextTemplate.Write(parts)).ToList();
+        token = Assert.IsType<TemplatePart.Token>(parts[1]);
+        Assert.Equal(DisplayScale.DivideBy1000, TextTemplate.TokenScale(token, false));
+        Assert.Equal(token, TextTemplate.ChangeTokenScale(token, DisplayScale.DivideBy1000, false));
+        parts[1] = TextTemplate.ChangeTokenDecimals(token, 3, false);
+        Assert.Equal(scaled.Replace(":0.00}", ":0.000}"), TextTemplate.Write(parts));
+        parts[1] = TextTemplate.ChangeTokenScale((TemplatePart.Token)parts[1], DisplayScale.None, false);
+        Assert.Equal(original.Replace(":0.00}", ":0.000}"), TextTemplate.Write(parts));
+    }
+
+    [Theory]
+    [InlineData("gpu.clock + 1000")]
+    [InlineData("gpu.clock * 2 - 2345")]
+    public void Compound_expressions_scale_the_whole_reading_and_keep_custom_formats(string source)
+    {
+        var token = Token("{" + source + ":000.0000}");
+        var scaled = TextTemplate.ChangeTokenScale(token, DisplayScale.DivideBy1000, false);
+        Assert.Equal("(" + source + ") / 1000", scaled.Key);
+        Assert.Equal(token.Format, scaled.Format);
+        var snapshot = SensorSnapshot.Of(DateTimeOffset.UtcNow, new Dictionary<string, SensorEntry>
+        { ["gpu.clock"] = new(SensorValue.Of(2345), DateTimeOffset.UtcNow, null, []) });
+        Assert.Equal(source.Contains('+') ? "003.3450" : "002.3450",
+            Template.Parse(TextTemplate.Write([scaled])).Render(snapshot).Text);
+        Assert.Equal(token, TextTemplate.ChangeTokenScale(scaled, DisplayScale.None, false));
+    }
+
+    [Theory]
+    [InlineData(null, "0,.##")]
+    [InlineData("0.##", "0,.##")]
+    [InlineData("0", "0,")]
+    [InlineData("0.0", "0,.0")]
+    [InlineData("0.00", "0,.00")]
+    [InlineData("0.000", "0,.000")]
+    public void Own_value_scaling_preserves_zero_and_survives_reparse(string? pattern, string scaledPattern)
+    {
+        var token = Token("{0" + (pattern is null ? "" : ":" + pattern) + "}");
+        var scaled = TextTemplate.ChangeTokenScale(token, DisplayScale.DivideBy1000, true);
+        Assert.Equal("0", scaled.Key);
+        Assert.Equal(scaledPattern, scaled.Format);
+        scaled = Token(TextTemplate.Write([scaled]));
+        Assert.Equal(DisplayScale.DivideBy1000, TextTemplate.TokenScale(scaled, true));
+        Assert.Equal(scaled, TextTemplate.ChangeTokenScale(scaled, DisplayScale.DivideBy1000, true));
+        var edited = TextTemplate.ChangeTokenDecimals(scaled, 3, true);
+        Assert.Equal("{0:0,.000}", TextTemplate.Write([edited]));
+        Assert.Equal("{0:0.000}", TextTemplate.Write([TextTemplate.ChangeTokenScale(edited, DisplayScale.None, true)]));
+    }
+
+    [Theory]
+    [InlineData("N2")]
+    [InlineData("#,##0.00")]
+    [InlineData("0,,.00")]
+    public void Custom_own_value_requires_an_explicit_decimal_choice_before_scaling(string format)
+    {
+        var token = Token("{0:" + format + "}");
+        Assert.False(TextTemplate.CanChangeTokenScale(token, true));
+        Assert.Equal(token, TextTemplate.ChangeTokenScale(token, DisplayScale.DivideBy1000, true));
+        Assert.Equal(token, TextTemplate.ChangeTokenScale(token, DisplayScale.None, true));
+        var edited = TextTemplate.ChangeTokenDecimals(token, 2, true);
+        Assert.True(TextTemplate.CanChangeTokenScale(edited, true));
+        Assert.Equal("{0:0,.00}", TextTemplate.Write([TextTemplate.ChangeTokenScale(edited, DisplayScale.DivideBy1000, true)]));
+    }
+
+    [Fact]
+    public void Ordinary_zero_uses_expression_scaling()
+    {
+        var token = TextTemplate.ChangeTokenScale(Token("{0}"), DisplayScale.DivideBy1000, false);
+        Assert.Equal("{(0) / 1000}", TextTemplate.Write([token]));
+        Assert.Equal("{(0) / 1000:0.000}", TextTemplate.Write([TextTemplate.ChangeTokenDecimals(token, 3, false)]));
+        Assert.Equal("0", Template.Parse(TextTemplate.Write([token])).Render(
+            SensorSnapshot.Of(DateTimeOffset.UtcNow, new Dictionary<string, SensorEntry>())).Text);
+    }
+
+    [Theory]
+    [InlineData("{gpu.vram_used | bytes}")]
+    [InlineData("{0|duration}")]
+    [InlineData("{now|time:HH:mm}")]
+    [InlineData("{now|date:D}")]
+    public void Helpers_and_clocks_refuse_numeric_edits(string text)
+    {
+        var token = Token(text);
+        Assert.False(TextTemplate.CanChangeTokenDecimals(token));
+        foreach (var ownValue in new[] { false, true })
+        {
+            Assert.False(TextTemplate.CanChangeTokenScale(token, ownValue));
+            Assert.Equal(token, TextTemplate.ChangeTokenScale(token, DisplayScale.DivideBy1000, ownValue));
+            Assert.Equal(token, TextTemplate.ChangeTokenDecimals(token, 3, ownValue));
+        }
+        Assert.Equal(text, TextTemplate.Write([token]));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData(" plain words ")]

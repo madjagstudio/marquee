@@ -151,7 +151,111 @@ public class HwInfoSharedMemoryTests
 
         Assert.Equal(0.925, keys["gpu.voltage"]);
         Assert.Equal(1310, keys["gpu.fan"]);
-        Assert.Equal(50, keys["gpu.temp"]); // unchanged: the first GPU HWiNFO lists, whichever it is
+        Assert.Equal(integratedFirst ? 60 : 50, keys["gpu.temp"]); // the card, whichever GPU HWiNFO lists first
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Radeon_rx_7800_xt_readings_use_the_card_with_either_gpu_naming_style_and_order(bool modernNames, bool integratedFirst)
+    {
+        // HWiNFO 8.54 on a Ryzen 7 9800X3D and RX 7800 XT. Values not captured in the report are illustrative;
+        // distinct voltages make choosing the wrong GPU visible, and the extra labels must not win a key.
+        var cardName = $"{(modernNames ? "dGPU" : "GPU")} [#0]: AMD Radeon RX 7800 XT";
+        var integratedName = $"{(modernNames ? "iGPU" : "GPU")} [#1]: AMD Radeon";
+        string[] sensors = integratedFirst ? [integratedName, cardName, "System"] : [cardName, integratedName, "System"];
+        var (integrated, card) = integratedFirst ? (0, 1) : (1, 0);
+        Reading[] readings =
+        [
+            new(HwInfoReadingType.Temperature, card, "GPU Temperature", "°C", 30),
+            new(HwInfoReadingType.Temperature, card, "GPU Hot Spot Temperature", "°C", 37),
+            new(HwInfoReadingType.Temperature, card, "GPU Memory Junction Temperature", "°C", 36),
+            new(HwInfoReadingType.Clock, card, "GPU Shader Clock", "MHz", 1537),
+            new(HwInfoReadingType.Clock, card, "GPU Memory Clock", "MHz", 2400),
+            new(HwInfoReadingType.Clock, card, "GPU SoC Clock", "MHz", 1000),
+            new(HwInfoReadingType.Clock, card, "GPU Front End Clock", "MHz", 1700),
+            new(HwInfoReadingType.Usage, card, "GPU Utilization", "%", 23),
+            new(HwInfoReadingType.Usage, card, "GPU D3D Usage", "%", 19),
+            new(HwInfoReadingType.Power, card, "Total Graphics Power (TGP)", "W", 27.5),
+            new(HwInfoReadingType.Power, card, "Total Board Power (TBP)", "W", 51.4),
+            new(HwInfoReadingType.Power, card, "GPU PPT (Sustained)", "W", 28),
+            new(HwInfoReadingType.Power, card, "GPU Core Power (VDDCR_GFX)", "W", 3),
+            new(HwInfoReadingType.Voltage, card, "GPU Core Voltage (VDDCR_GFX)", "V", 0.9),
+            new(HwInfoReadingType.Fan, card, "GPU Fan", "RPM", 1200),
+            new(HwInfoReadingType.Other, card, "GPU D3D Memory Dedicated", "MB", 3672),
+            new(HwInfoReadingType.Other, card, "GPU D3D Memory Dynamic", "MB", 128),
+            new(HwInfoReadingType.Other, card, "GPU Memory Usage", "MB", 1865972),
+            new(HwInfoReadingType.Temperature, integrated, "GPU Temperature", "°C", 44.25),
+            new(HwInfoReadingType.Clock, integrated, "GPU Clock", "MHz", 600),
+            new(HwInfoReadingType.Usage, integrated, "GPU Utilization", "%", 0),
+            new(HwInfoReadingType.Power, integrated, "GPU Core Power (VDDCR_GFX)", "W", 60),
+            new(HwInfoReadingType.Voltage, integrated, "GPU Core Voltage (VDDCR_GFX)", "V", 1.1),
+            new(HwInfoReadingType.Other, integrated, "GPU D3D Memory Dedicated", "MB", 0.29),
+            new(HwInfoReadingType.Other, 2, "Physical Memory Available", "MB", 6991),
+            new(HwInfoReadingType.Other, 2, "Physical Memory Used", "MB", 24912),
+            new(HwInfoReadingType.Other, 2, "Physical Memory Load", "%", 78),
+        ];
+        // Reorder the readings as well as the sensor table: the mapper sees reading order.
+        var memory = Build(sensors, readings.OrderBy(r => r.Sensor).ToArray());
+        using var provider = new HwInfoProvider();
+        var store = new SensorStore();
+
+        provider.Poll(store, memory);
+
+        var snapshot = store.Snapshot();
+        var expected = new Dictionary<string, double>
+        {
+            ["gpu.temp"] = 30, ["gpu.hotspot"] = 37, ["gpu.load"] = 23, ["gpu.clock"] = 1537,
+            ["gpu.power"] = 51.4, ["gpu.voltage"] = 0.9, ["gpu.vram_used"] = 3672.0 * 1024 * 1024,
+            ["gpu.fan"] = 1200, ["fan.gpu_fan"] = 1200,
+            ["ram.used_pct"] = 78, ["ram.used"] = 24912.0 * 1024 * 1024,
+            ["ram.available"] = 6991.0 * 1024 * 1024, ["ram.total"] = 31903.0 * 1024 * 1024,
+        };
+        foreach (var (key, value) in expected)
+        {
+            Assert.True(snapshot.TryGet(key, out var actual), $"Missing {key}");
+            Assert.Equal(value, actual.Number);
+        }
+        Assert.False(snapshot.TryGet("gpu.vram_total", out _));
+        Assert.False(snapshot.TryGet("gpu.vram_free", out _));
+        Assert.False(snapshot.TryGet("gpu.vram_used_pct", out _));
+    }
+
+    [Theory]
+    [InlineData("GPU")]
+    [InlineData("dGPU")]
+    [InlineData("iGPU")]
+    public void Gpu_prefixes_classify_and_group_numbered_sensors(string prefix)
+    {
+        var device = $"{prefix} [#0]: AMD Radeon";
+        HwInfoReading[] readings =
+        [
+            new(device, HwInfoReadingType.Temperature, "GPU Temperature", "", "°C", 30),
+            new($"{device}: Enhanced", HwInfoReadingType.Clock, "GPU Clock", "", "MHz", 1537),
+        ];
+
+        Assert.All(HwInfoSharedMemory.ToHardware(readings), r =>
+        {
+            Assert.Equal(HardwareKind.Gpu, r.Hardware);
+            Assert.Equal(device, r.Device);
+        });
+        Assert.All(HwInfoSharedMemory.ToRaw(readings), r =>
+        {
+            Assert.Equal(HardwareKind.Gpu, r.Hardware);
+            Assert.Equal(device, r.Device);
+        });
+    }
+
+    [Fact]
+    public void Other_percent_readings_become_load_without_changing_the_raw_type()
+    {
+        HwInfoReading[] readings = [new("System", HwInfoReadingType.Other, "Physical Memory Load", "", "%", 78)];
+
+        Assert.Equal(new HardwareReading(HardwareKind.Memory, ReadingKind.Load, "Physical Memory Load", 78)
+            { Device = "System" }, Assert.Single(HwInfoSharedMemory.ToHardware(readings)));
+        Assert.Equal("Other", Assert.Single(HwInfoSharedMemory.ToRaw(readings)).Type);
     }
 
     [Fact]

@@ -16,7 +16,7 @@ public sealed record Module(string Id, string Name, ModuleCategory Category, str
 internal static class ModuleText
 {
     static readonly ResourceManager Resources = new("Marquee.Editor.Model.Resources.Strings", typeof(ModuleText).Assembly);
-    public static string Get(string key) => Resources.GetString(key, CultureInfo.CurrentUICulture) ?? throw new InvalidOperationException(key);
+    public static string Get(string key) => Resources.GetString(key, CultureInfo.CurrentUICulture) ?? key;
 }
 
 public static class ModuleLibrary

@@ -27,7 +27,7 @@ public sealed partial class MainViewModel
 
     public RelayCommand ShowOnScreenCommand { get; private set; } = null!;
 
-    /// Its parameter is a ZoomMode.
+    /// Its parameter is the preset string "Fit", "Actual", or "Double".
     public RelayCommand ZoomCommand { get; private set; } = null!;
 
     /// Its parameter is a widget type.
@@ -121,7 +121,9 @@ public sealed partial class MainViewModel
         SaveToFolderCommand = new RelayCommand(SaveToFolder, () => CanSaveToFolder);
         SelectProblemCommand = new RelayCommand(problem => SelectProblem((LayoutProblem)problem!), problem => problem is LayoutProblem { Widget: not null });
         ShowOnScreenCommand = new RelayCommand(ShowOnScreen, () => _workspace is not null);
-        ZoomCommand = new RelayCommand(mode => Canvas.ZoomMode = (ZoomMode)mode!, mode => mode is ZoomMode);
+        ZoomCommand = new RelayCommand(
+            preset => Canvas.Zoom = preset switch { "Actual" => 1d, "Double" => 2d, _ => (double?)null },
+            preset => preset is "Fit" or "Actual" or "Double");
         AddWidgetCommand = new RelayCommand(type => Run(new AddWidget((string)type!, Canvas.Group)), type => type is string && CanEdit);
         ArrangeCommand = new RelayCommand(Arrange, how => CanEdit && SelectionCount >= (how is Distribution ? 3 : 2));
         OpenThemeCommand = new RelayCommand(folder => OpenTheme((string)folder!), folder => folder is string);

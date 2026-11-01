@@ -36,13 +36,30 @@ public partial class GradientEditor : UserControl
 
     void Bind(GradientEditorViewModel? model)
     {
-        if (_model is not null) _model.PropertyChanged -= OnModelChanged;
+        StopColor.DiscardPendingEdits();
+        if (_model is not null)
+        {
+            _model.PropertyChanged -= OnModelChanged;
+            _model.SelectionChanging -= OnSelectionChanging;
+        }
         _model = model;
-        if (model is not null) model.PropertyChanged += OnModelChanged;
+        if (model is not null)
+        {
+            model.PropertyChanged += OnModelChanged;
+            model.SelectionChanging += OnSelectionChanging;
+        }
         Redraw();
     }
 
-    void OnModelChanged(object? sender, PropertyChangedEventArgs e) => Redraw();
+    void OnSelectionChanging(object? sender, EventArgs e) => StopColor.ApplyPendingEdits();
+
+    void OnModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // Equal-coloured stops still have different edit targets.
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(GradientEditorViewModel.Selected))
+            StopColor.DiscardPendingEdits();
+        Redraw();
+    }
 
     void Redraw()
     {

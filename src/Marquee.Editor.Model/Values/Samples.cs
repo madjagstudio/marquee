@@ -21,6 +21,7 @@ public static class Samples
 
         ("cpu.temp", _ => SensorValue.Of(52)),
         ("gpu.temp", _ => SensorValue.Of(58)),
+        ("gpu.hotspot", _ => SensorValue.Of(72)),
         ("*.temp", _ => SensorValue.Of(45)),
         ("ram.used_pct", _ => SensorValue.Of(45)),
         ("cpu.load", _ => SensorValue.Of(30)),
@@ -38,7 +39,12 @@ public static class Samples
         ("gpu.fan", _ => SensorValue.Of(1400)),
         ("fan.*", _ => SensorValue.Of(1100)),
         ("ram.used", _ => SensorValue.Of(16 * GiB)),
+        ("ram.available", _ => SensorValue.Of(16 * GiB)),
+        ("ram.total", _ => SensorValue.Of(32 * GiB)),
         ("gpu.vram_used", _ => SensorValue.Of(6 * GiB)),
+        ("gpu.vram_free", _ => SensorValue.Of(10 * GiB)),
+        ("gpu.vram_total", _ => SensorValue.Of(16 * GiB)),
+        ("gpu.vram_used_pct", _ => SensorValue.Of(38)),
 
         ("fps", _ => SensorValue.Of(120)),
         ("fps.1pct_low", _ => SensorValue.Of(96)),

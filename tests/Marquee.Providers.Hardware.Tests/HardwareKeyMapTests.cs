@@ -204,6 +204,41 @@ public class HardwareKeyMapTests
     static HardwareReading On(string device, HardwareKind hardware, ReadingKind kind, string label, double value) =>
         new(hardware, kind, label, value) { Device = device };
 
+    [Theory]
+    [InlineData("gpu.temp", ReadingKind.Temperature, "GPU Temperature", "GPU Core")]
+    [InlineData("gpu.load", ReadingKind.Load, "GPU Utilization", "GPU Core")]
+    [InlineData("gpu.clock", ReadingKind.Clock, "GPU Shader Clock", "GPU Clock")]
+    [InlineData("gpu.power", ReadingKind.Power, "Total Board Power (TBP)", "GPU Power")]
+    [InlineData("gpu.vram_used", ReadingKind.Bytes, "GPU D3D Memory Dedicated", "GPU Memory Allocated")]
+    public void Gpu_keys_choose_the_card_before_a_better_label_on_the_integrated_gpu(
+        string key, ReadingKind kind, string cardLabel, string integratedLabel)
+    {
+        var keys = HardwareKeyMap.Map(
+        [
+            On(Integrated, HardwareKind.Gpu, kind, integratedLabel, 1),
+            On(Card, HardwareKind.Gpu, kind, cardLabel, 50),
+            On(Integrated, HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Total", 0.5e9),
+            On(Card, HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Total", 16e9),
+        ]);
+
+        Assert.Equal(50, keys[key]);
+    }
+
+    [Theory]
+    [InlineData("GPU Package")]
+    [InlineData("GPU Power")]
+    [InlineData("Total Board Power (TBP)")]
+    [InlineData("Total Graphics Power (TGP)")]
+    public void Gpu_power_uses_the_first_available_label_in_preference_order(string bestAvailable)
+    {
+        string[] labels = ["GPU Package", "GPU Power", "Total Board Power (TBP)", "Total Graphics Power (TGP)"];
+        var readings = labels.SkipWhile(label => label != bestAvailable)
+            .Select((label, index) => R(HardwareKind.Gpu, ReadingKind.Power, label, 50 + index))
+            .Reverse().ToList();
+
+        Assert.Equal(50, HardwareKeyMap.Map(readings)["gpu.power"]);
+    }
+
     [Fact]
     public void Gpu_voltage_comes_from_the_gpu_listed_first_even_when_another_has_a_label_ranked_higher()
     {
@@ -220,11 +255,11 @@ public class HardwareKeyMapTests
     }
 
     [Fact]
-    public void Librehardwaremonitor_with_an_integrated_gpu_and_a_card_takes_the_cards_voltage_and_fan()
+    public void Librehardwaremonitor_takes_the_cards_temperature_voltage_and_fan_regardless_of_device_order()
     {
         // A Ryzen 9 7950X's integrated GPU and a Radeon RX 7900 XTX: LibreHardwareMonitor names both GPUs' core
         // voltage "GPU Core". The provider lists the GPU with the most dedicated memory first; listed the other way
-        // round, the card's dedicated memory still makes it the one gpu.voltage and gpu.fan come from.
+        // round, the card's dedicated memory still makes it the one gpu.temp, gpu.voltage and gpu.fan come from.
         HardwareReading[] card =
         [
             On("AMD Radeon RX 7900 XTX", HardwareKind.Gpu, ReadingKind.Temperature, "GPU Core", 55),
@@ -244,9 +279,9 @@ public class HardwareKeyMapTests
 
         Assert.Equal((1.05, 1450), (cardFirst["gpu.voltage"], cardFirst["gpu.fan"]));
         Assert.Equal((1.05, 1450), (integratedFirst["gpu.voltage"], integratedFirst["gpu.fan"]));
-        // The older gpu.* keys are unchanged: the first reading with the best label, in the order listed.
+        // Temperature also follows the preferred card, even when the integrated GPU is listed first.
         Assert.Equal(55, cardFirst["gpu.temp"]);
-        Assert.Equal(48, integratedFirst["gpu.temp"]);
+        Assert.Equal(55, integratedFirst["gpu.temp"]);
     }
 
     [Fact]
@@ -297,6 +332,97 @@ public class HardwareKeyMapTests
         Assert.Equal(["cpu.load", "fan.gpu_fan", "gpu.load"], keys.Keys.Order(StringComparer.Ordinal));
     }
 
+    const double GiB = 1024.0 * 1024 * 1024;
+
+    [Fact]
+    public void Hotspot_and_memory_as_librehardwaremonitor_names_them_on_a_radeon_rx_7800_xt()
+    {
+        // From `marquee sensors --raw` on a Ryzen 7 9800X3D with a Radeon RX 7800 XT (memory in GB, converted).
+        var keys = HardwareKeyMap.Map(
+        [
+            On("AMD Radeon RX 7800 XT", HardwareKind.Gpu, ReadingKind.Temperature, "GPU Core", 30),
+            On("AMD Radeon RX 7800 XT", HardwareKind.Gpu, ReadingKind.Temperature, "GPU Hot Spot", 37),
+            On("AMD Radeon RX 7800 XT", HardwareKind.Gpu, ReadingKind.Temperature, "GPU Memory", 36),
+            On("Total Memory", HardwareKind.Memory, ReadingKind.Load, "Memory", 83.19),
+            On("Total Memory", HardwareKind.Memory, ReadingKind.Bytes, "Memory Used", 26 * GiB),
+            On("Total Memory", HardwareKind.Memory, ReadingKind.Bytes, "Memory Available", 5 * GiB),
+        ]);
+
+        Assert.Equal(
+            new Dictionary<string, double>
+            {
+                ["gpu.temp"] = 30, ["gpu.hotspot"] = 37,
+                ["ram.used_pct"] = 83.19, ["ram.used"] = 26 * GiB, ["ram.available"] = 5 * GiB, ["ram.total"] = 31 * GiB,
+            },
+            keys);
+    }
+
+    [Fact]
+    public void Memory_as_hwinfo_names_it()
+    {
+        var keys = HardwareKeyMap.Map(
+        [
+            R(HardwareKind.Memory, ReadingKind.Load, "Physical Memory Load", 40),
+            R(HardwareKind.Memory, ReadingKind.Bytes, "Physical Memory Used", 12 * GiB),
+            R(HardwareKind.Memory, ReadingKind.Bytes, "Physical Memory Available", 20 * GiB),
+        ]);
+
+        Assert.Equal((12 * GiB, 20 * GiB, 32 * GiB), (keys["ram.used"], keys["ram.available"], keys["ram.total"]));
+    }
+
+    [Theory]
+    [InlineData("GPU Hot Spot")] // LibreHardwareMonitor, NVIDIA and AMD
+    [InlineData("GPU Hot Spot Temperature")] // HWiNFO, NVIDIA and AMD
+    public void Each_gpu_hotspot_label_is_gpu_hotspot(string label)
+    {
+        var keys = HardwareKeyMap.Map([R(HardwareKind.Gpu, ReadingKind.Temperature, label, 81)]);
+
+        Assert.Equal(81, keys["gpu.hotspot"]);
+    }
+
+    [Fact]
+    public void Gpu_hotspot_comes_from_the_card_even_when_an_integrated_gpu_is_listed_first()
+    {
+        var keys = HardwareKeyMap.Map(
+        [
+            On(Integrated, HardwareKind.Gpu, ReadingKind.Temperature, "GPU Hot Spot", 52),
+            On(Integrated, HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Total", 0.5 * GiB),
+            On(Card, HardwareKind.Gpu, ReadingKind.Temperature, "GPU Hot Spot", 84),
+            On(Card, HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Total", 16 * GiB),
+        ]);
+
+        Assert.Equal(84, keys["gpu.hotspot"]);
+    }
+
+    [Fact]
+    public void Memory_temperatures_are_not_the_hotspot()
+    {
+        var keys = HardwareKeyMap.Map(
+        [
+            R(HardwareKind.Gpu, ReadingKind.Temperature, "GPU Memory", 36),
+            R(HardwareKind.Gpu, ReadingKind.Temperature, "GPU Memory Junction", 70),
+            R(HardwareKind.Gpu, ReadingKind.Temperature, "GPU Memory Junction Temperature", 70),
+        ]);
+
+        Assert.Empty(keys);
+    }
+
+    [Fact]
+    public void Without_available_memory_ram_total_and_ram_available_stay_absent()
+    {
+        var keys = HardwareKeyMap.Map([R(HardwareKind.Memory, ReadingKind.Bytes, "Memory Used", 17e9)]);
+
+        Assert.Equal(["ram.used"], keys.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Without_used_memory_ram_total_stays_absent()
+    {
+        var keys = HardwareKeyMap.Map([R(HardwareKind.Memory, ReadingKind.Bytes, "Memory Available", 5e9)]);
+
+        Assert.Equal(["ram.available"], keys.Keys.Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public void Voltages_that_are_not_core_voltages_are_ignored()
     {
@@ -311,6 +437,108 @@ public class HardwareKeyMapTests
         ]);
 
         Assert.Empty(keys);
+    }
+
+    const double MiB = 1024.0 * 1024;
+    const string Radeon = "AMD Radeon RX 7800 XT";
+
+    [Fact]
+    public void Vram_as_librehardwaremonitor_names_it_on_a_radeon_rx_7800_xt()
+    {
+        // From `marquee sensors --raw`: the driver's and Direct3D's figures, and a "GPU Memory" load that is the memory
+        // controller's activity, not how full the memory is.
+        var keys = HardwareKeyMap.Map(
+        [
+            On(Radeon, HardwareKind.Gpu, ReadingKind.Load, "GPU Memory", 1),
+            On(Radeon, HardwareKind.Gpu, ReadingKind.Bytes, "D3D Dedicated Memory Free", 12656.9453 * MiB),
+            On(Radeon, HardwareKind.Gpu, ReadingKind.Bytes, "D3D Dedicated Memory Total", 16176.8281 * MiB),
+            On(Radeon, HardwareKind.Gpu, ReadingKind.Bytes, "D3D Dedicated Memory Used", 3519.8828 * MiB),
+            On(Radeon, HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Free", 12849 * MiB),
+            On(Radeon, HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Total", 16368 * MiB),
+            On(Radeon, HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Used", 3519 * MiB),
+        ]);
+
+        Assert.Equal(16368 * MiB, keys["gpu.vram_total"]);
+        Assert.Equal(12849 * MiB, keys["gpu.vram_free"]);
+        Assert.Equal(3519.0 / 16368 * 100, keys["gpu.vram_used_pct"], 9);
+        Assert.Equal(3519 * MiB, keys["gpu.vram_used"]);
+    }
+
+    [Fact]
+    public void Direct3d_figures_are_used_when_the_driver_reports_none()
+    {
+        // Used and total only: free is the difference.
+        var keys = HardwareKeyMap.Map(
+        [
+            R(HardwareKind.Gpu, ReadingKind.Bytes, "D3D Dedicated Memory Used", 4096 * MiB),
+            R(HardwareKind.Gpu, ReadingKind.Bytes, "D3D Dedicated Memory Total", 16384 * MiB),
+        ]);
+
+        Assert.Equal(16384 * MiB, keys["gpu.vram_total"]);
+        Assert.Equal(12288 * MiB, keys["gpu.vram_free"]);
+        Assert.Equal(25, keys["gpu.vram_used_pct"], 9);
+    }
+
+    [Fact]
+    public void Vram_as_hwinfo_names_it_has_its_size_worked_out()
+    {
+        var keys = HardwareKeyMap.Map(
+        [
+            On("GPU [#0]: NVIDIA GeForce RTX 4080", HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Allocated", 4096 * MiB),
+            On("GPU [#0]: NVIDIA GeForce RTX 4080", HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Available", 12288 * MiB),
+        ]);
+
+        Assert.Equal(16384 * MiB, keys["gpu.vram_total"]);
+        Assert.Equal(12288 * MiB, keys["gpu.vram_free"]);
+        Assert.Equal(25, keys["gpu.vram_used_pct"], 9);
+    }
+
+    [Fact]
+    public void Vram_comes_from_the_card_even_when_an_integrated_gpu_is_listed_first()
+    {
+        var keys = HardwareKeyMap.Map(
+        [
+            On(Integrated, HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Used", 1 * MiB),
+            On(Integrated, HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Free", 511 * MiB),
+            On(Integrated, HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Total", 512 * MiB),
+            On(Card, HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Used", 8192 * MiB),
+            On(Card, HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Free", 8192 * MiB),
+            On(Card, HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Total", 16384 * MiB),
+        ]);
+
+        Assert.Equal((16384 * MiB, 8192 * MiB, 50.0), (keys["gpu.vram_total"], keys["gpu.vram_free"], keys["gpu.vram_used_pct"]));
+    }
+
+    [Fact]
+    public void With_only_used_memory_the_vram_size_free_and_percentage_stay_absent()
+    {
+        var keys = HardwareKeyMap.Map([R(HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Allocated", 4096 * MiB)]);
+
+        Assert.Equal(["gpu.vram_used"], keys.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Figures_from_different_families_are_not_combined()
+    {
+        var keys = HardwareKeyMap.Map(
+        [
+            R(HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Used", 3519 * MiB),
+            R(HardwareKind.Gpu, ReadingKind.Bytes, "D3D Dedicated Memory Total", 16176 * MiB),
+        ]);
+
+        Assert.Equal(["gpu.vram_used"], keys.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void A_zero_size_gives_no_percentage()
+    {
+        var keys = HardwareKeyMap.Map(
+        [
+            R(HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Used", 0),
+            R(HardwareKind.Gpu, ReadingKind.Bytes, "GPU Memory Total", 0),
+        ]);
+
+        Assert.False(keys.ContainsKey("gpu.vram_used_pct"));
     }
 
     [Theory]

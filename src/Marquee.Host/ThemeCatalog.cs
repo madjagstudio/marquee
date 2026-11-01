@@ -20,6 +20,7 @@ public static class ThemeCatalog
         var groups = new List<IReadOnlyList<ThemeEntry>>();
         foreach (var folder in folders)
         {
+            ThemeImportRecovery.Recover(folder);
             var themes = Themes(folder).Where(theme => !seen.Contains(theme.Name)).ToList();
             seen.UnionWith(themes.Select(theme => theme.Name));
             groups.Add(themes);
@@ -33,6 +34,7 @@ public static class ThemeCatalog
         try
         {
             return Directory.EnumerateDirectories(folder)
+                .Where(theme => !Path.GetFileName(theme).StartsWith(ThemeImportRecovery.WorkPrefix, StringComparison.OrdinalIgnoreCase))
                 .Where(theme => File.Exists(Path.Combine(theme, ThemeLoader.LayoutFileName)))
                 .Select(theme => new ThemeEntry(Path.GetFileName(theme), Path.GetFullPath(theme)))
                 .OrderBy(theme => theme.Name, StringComparer.CurrentCultureIgnoreCase)

@@ -93,6 +93,20 @@ public sealed partial class PropertyRowViewModel
 
     // --- Color, paint ---
 
+    public string ColorSummary
+    {
+        get
+        {
+            if (Editor is not (PropertyEditor.Color or PropertyEditor.Paint)
+                || IsMixed || IsGradient || !ColorText.TryParse(Text, out var color))
+                return "";
+            if (Text.Trim().Equals("transparent", StringComparison.OrdinalIgnoreCase)) return Strings.Transparent;
+            var rgb = ColorText.Format(Color.FromRgb(color.R, color.G, color.B));
+            return color.A == 255 ? rgb : Strings.ColorOpacitySummary(rgb,
+                ColorText.OpacityPercent(color).ToString(CultureInfo.InvariantCulture));
+        }
+    }
+
     /// The colour the swatch shows: the hex in the box, or transparent when it isn't a colour.
     public Color Swatch => ColorText.TryParse(Text, out var color) ? color : Colors.Transparent;
 
@@ -320,6 +334,7 @@ public sealed partial class PropertyRowViewModel
         Raise(nameof(IsGradientOpen));
         Raise(nameof(UseGradient));
         Raise(nameof(IsGradient));
+        Raise(nameof(ColorSummary));
     }
 
     void TextChanged()
@@ -331,6 +346,7 @@ public sealed partial class PropertyRowViewModel
         {
             Raise(nameof(Swatch));
             Raise(nameof(SwatchBrush));
+            Raise(nameof(ColorSummary));
         }
         UpdatePreview();
     }

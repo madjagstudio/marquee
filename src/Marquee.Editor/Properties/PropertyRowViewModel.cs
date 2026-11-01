@@ -37,6 +37,7 @@ public sealed partial class PropertyRowViewModel : ObservableObject
         ResetCommand = new RelayCommand(Reset, () => CanReset);
         ImportCommand = new RelayCommand(Import, () => CanImport);
         AddItemCommand = new RelayCommand(AddItem, () => _owner.CanEdit && _row.CanAdd);
+        ApplyNumericDisplayCommand = new RelayCommand(ApplyNumericDisplay, () => CanApplyNumericDisplay);
         owner.Register(this);
         Load();
     }
@@ -103,6 +104,7 @@ public sealed partial class PropertyRowViewModel : ObservableObject
         {
             if (!Set(ref _text, value)) return;
             _dirty = true;
+            RefreshNumericDisplay();
             Error = Check(value);
             Raise(nameof(Placeholder));
             TextChanged();
@@ -144,6 +146,7 @@ public sealed partial class PropertyRowViewModel : ObservableObject
         {
             // Typed back to what the file has: nothing to write.
             _dirty = false;
+            RefreshNumericDisplay();
             return true;
         }
 
@@ -187,13 +190,19 @@ public sealed partial class PropertyRowViewModel : ObservableObject
     /// Takes the row's new state after a change, keeping what is being typed in it.
     internal void Update(PropertyRow row)
     {
+        var formatChanged = !Equals(_row.Value, row.Value) || _row.IsSet != row.IsSet || _row.IsMixed != row.IsMixed;
         _row = row;
-        if (!_dirty) Load();
-        else Raise(null);
+        if (!_dirty) Load(formatChanged);
+        else
+        {
+            if (formatChanged) LoadNumericDisplay();
+            Raise(null);
+        }
         UpdateKinds();
         ResetCommand.Refresh();
         AddItemCommand.Refresh();
         ImportCommand.Refresh();
+        RefreshNumericDisplay();
     }
 
     void Reset()
@@ -222,11 +231,12 @@ public sealed partial class PropertyRowViewModel : ObservableObject
     }
 
     /// Fills the controls from the row.
-    void Load()
+    void Load(bool reloadNumericDisplay = true)
     {
         _text = Shown();
         _error = null;
         LoadKinds();
+        if (reloadNumericDisplay) LoadNumericDisplay();
         Raise(null);
     }
 

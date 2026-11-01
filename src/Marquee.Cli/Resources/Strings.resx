@@ -23,6 +23,8 @@
   marquee run [&lt;theme-folder&gt;] [--orientation ...] [--fps 1-60] [--sensors lhm|hwinfo|none] [--preview] [--sink &lt;folder&gt;] [--frames N]
               [--http-port 1024-65535 | --no-http] [--no-claude-usage] [--no-fps] [--config &lt;file&gt;]
   marquee validate &lt;theme-folder|zip&gt; [--fps 1-60]
+  marquee theme export &lt;folder&gt; [out.zip] [--replace]
+  marquee theme import &lt;zip&gt; [--name NAME] [--replace]
   marquee edit [&lt;theme-folder&gt;]   (opens the theme editor; with no theme, on the one config.yaml names)
   marquee push &lt;key&gt; &lt;value&gt; [--ttl 30s|5m|2h] [--port 1024-65535] [--config &lt;file&gt;]
   marquee setup-claude [--undo] [--dry-run]
@@ -331,5 +333,54 @@ A --sink run reads only the file --config names, and leaves the saved Claude Cod
   <data name="EditStartedConfigured" xml:space="preserve">
     <value>Opened the theme config.yaml names in the theme editor.</value>
     <comment>marquee edit, with no theme given, started the theme editor on the theme config.yaml's theme: setting names, the one on the screen. config.yaml stays as it is.</comment>
+  </data>
+  <data name="ThemeExportSucceeded" xml:space="preserve">
+    <value>Exported theme to {0}.</value>
+    <comment>{0} is the absolute output ZIP path, escaped for terminal display.</comment>
+  </data>
+  <data name="ThemeImportSucceeded" xml:space="preserve">
+    <value>Imported theme to {0}.</value>
+    <comment>{0} is the absolute installed folder, escaped for terminal display.</comment>
+  </data>
+  <data name="ThemeRetainedBackup" xml:space="preserve">
+    <value>The import succeeded, but the old theme's backup could not be fully removed. It is preserved at {0}.</value>
+    <comment>{0} is the exact retained backup path, escaped for terminal display.</comment>
+  </data>
+  <data name="ThemeFailureDetail" xml:space="preserve">
+    <value>{0} {1}</value>
+    <comment>{0} is the localized failure explanation; {1} is the escaped path or system diagnostic.</comment>
+  </data>
+  <data name="ThemeInvalidName" xml:space="preserve">
+    <value>Choose a valid theme name with --name NAME: 1–64 characters, no path separators, reserved Windows device names, or leading or trailing dot.</value>
+  </data>
+  <data name="ThemeExportExists" xml:space="preserve">
+    <value>The output already exists. Choose another output path or use --replace to overwrite that ZIP.</value>
+  </data>
+  <data name="ThemeImportExists" xml:space="preserve">
+    <value>The theme name already exists. Use --name NAME for another name, or --replace to replace that theme and all its files.</value>
+  </data>
+  <data name="ThemeExportInUse" xml:space="preserve">
+    <value>A file is in use. Close the application using it or choose another output path.</value>
+  </data>
+  <data name="ThemeImportInUse" xml:space="preserve">
+    <value>This theme is in use. Close the editor or other app that has it open; if it's on screen, switch themes from the tray. Then try again. Or import it under another name with --name NAME.</value>
+  </data>
+  <data name="ThemeImportRunning" xml:space="preserve">
+    <value>Marquee is importing or recovering themes. Try again in a moment.</value>
+  </data>
+  <data name="ThemeUnsafePath" xml:space="preserve">
+    <value>This path cannot be used safely for sharing a theme. Choose a normal folder and output path without links.</value>
+  </data>
+  <data name="ThemeElevated" xml:space="preserve">
+    <value>Theme sharing does not run as administrator. Run this command from a normal terminal.</value>
+  </data>
+  <data name="ThemeInvalid" xml:space="preserve">
+    <value>The theme could not be installed or exported because it is invalid. Review its validation problems.</value>
+  </data>
+  <data name="ThemeRecoveryRequired" xml:space="preserve">
+    <value>The import failed and the original theme could not be restored. Its recoverable backup is preserved at the following path; keep it until recovery is complete.</value>
+  </data>
+  <data name="ThemeIo" xml:space="preserve">
+    <value>The theme could not be read or written. Check the path and access permissions.</value>
   </data>
 </root>

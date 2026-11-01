@@ -14,6 +14,8 @@ public sealed record PlainLabel(string Label, PlainSection Section, string Toolt
 /// Plain words for the schema, shared by every properties panel.
 public static class PlainLabels
 {
+    static string Text(string key) => ModuleText.Get(key);
+
     static readonly FrozenDictionary<(string Block, string Key), Words> Definitions = Define();
     static readonly Lazy<FrozenDictionary<(string Owner, string Path), PlainLabel>> Catalog = new(Build);
     static readonly Regex ItemIndex = new(@"\[[0-9]+\]", RegexOptions.CultureInvariant);
@@ -160,7 +162,7 @@ public static class PlainLabels
         Add("widget.text widget.value", "spans", "Styled text parts", shows, "Splits text into parts that can each have their own lettering style.");
         Add("text.span", "text", "Text", shows, "Sets this part's words or value placeholders, with line breaks starting new lines.");
         Add("text.span", "style", "Letter style", text, "Changes the lettering of this part while the widget controls its layout.");
-        Add("widget.value", "format", "Value format", shows, "Controls how the value is written, including decimals, units, time or duration.");
+        Add("widget.value", "format", "Value format", shows, "Choose decimals, a unit suffix and a scale, or edit the raw format for time, duration and custom formats.");
         Add("widget.bar widget.gauge", "min", "Empty at", shows, "Sets the reading at which the meter is empty.", 0, 100);
         Add("widget.bar widget.gauge", "max", "Full at", shows, "Sets the reading at which the meter is full, above its empty value.", 1, 200);
         Add("widget.bar", "direction", "Fill direction", fill, "Fills the bar from left to right or from bottom to top.");
@@ -210,7 +212,7 @@ public static class PlainLabels
         Add("widget.shape", "shape", "Shape form", fill, "Chooses a rectangle, ellipse, line or arc.");
         Add("widget.group", "children", "Widgets in group", position, "Holds the widgets drawn inside this group, in drawing order.");
 
-        Add("layer.common style", "opacity", "Transparency", effects, "Sets how solid the item looks, shown as 0–100% opaque.", 0, 1);
+        Add("layer.common style", "opacity", Text("WidgetOpacity"), effects, Text("WidgetOpacityTip"), 0, 1);
         Add("layer.common style", "blend", "Blend with what's behind", effects, "Chooses how this item's colours mix with the content beneath it.");
         Add("layer.fill", "fill", "Background fill", fill, "Paints the canvas with a colour or gradient.");
         Add("layer.image", "image", "Background image", shows, "Chooses a picture from the theme folder to cover the canvas.");

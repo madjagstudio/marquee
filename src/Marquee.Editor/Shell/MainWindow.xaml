@@ -3,9 +3,24 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:canvas="clr-namespace:Marquee.Editor.Canvas"
         xmlns:res="clr-namespace:Marquee.Editor.Resources"
+        xmlns:shell="clr-namespace:Marquee.Editor.Shell"
         Title="{Binding Title}"
         Width="1400" Height="860" MinWidth="960" MinHeight="480"
         UseLayoutRounding="True">
+    <Window.InputBindings>
+        <KeyBinding Key="OemPlus" Modifiers="Control" Command="{x:Static shell:MainWindow.CanvasZoomInCommand}" />
+        <KeyBinding Key="OemPlus" Modifiers="Control+Shift" Command="{x:Static shell:MainWindow.CanvasZoomInCommand}" />
+        <KeyBinding Key="Add" Modifiers="Control" Command="{x:Static shell:MainWindow.CanvasZoomInCommand}" />
+        <KeyBinding Key="OemMinus" Modifiers="Control" Command="{x:Static shell:MainWindow.CanvasZoomOutCommand}" />
+        <KeyBinding Key="Subtract" Modifiers="Control" Command="{x:Static shell:MainWindow.CanvasZoomOutCommand}" />
+        <KeyBinding Key="D0" Modifiers="Control" Command="{x:Static shell:MainWindow.CanvasFitCommand}" />
+        <KeyBinding Key="NumPad0" Modifiers="Control" Command="{x:Static shell:MainWindow.CanvasFitCommand}" />
+    </Window.InputBindings>
+    <Window.CommandBindings>
+        <CommandBinding Command="{x:Static shell:MainWindow.CanvasZoomInCommand}" Executed="OnCanvasZoomIn" CanExecute="CanZoomCanvas" />
+        <CommandBinding Command="{x:Static shell:MainWindow.CanvasZoomOutCommand}" Executed="OnCanvasZoomOut" CanExecute="CanZoomCanvas" />
+        <CommandBinding Command="{x:Static shell:MainWindow.CanvasFitCommand}" Executed="OnCanvasFit" CanExecute="CanZoomCanvas" />
+    </Window.CommandBindings>
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -87,12 +102,45 @@
                         <MenuItem ToolTip="{x:Static res:Strings.ArrangeTip}" x:Name="ArrangeMenu" Header="{x:Static res:Strings.Align}" />
                     </Menu>
                     <Separator DockPanel.Dock="Left" Style="{StaticResource Divider}" />
-                    <Button ToolTip="{x:Static res:Strings.ZoomFitTip}" DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Content="{x:Static res:Strings.ZoomFit}"
-                            Command="{Binding ZoomCommand}" CommandParameter="{x:Static canvas:ZoomMode.Fit}" />
-                    <Button ToolTip="{x:Static res:Strings.ZoomActualTip}" DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Content="{x:Static res:Strings.Zoom100}"
-                            Command="{Binding ZoomCommand}" CommandParameter="{x:Static canvas:ZoomMode.Actual}" />
-                    <Button ToolTip="{x:Static res:Strings.ZoomDoubleTip}" DockPanel.Dock="Left" Style="{StaticResource ToolButton}" Content="{x:Static res:Strings.Zoom200}"
-                            Command="{Binding ZoomCommand}" CommandParameter="{x:Static canvas:ZoomMode.Double}" />
+                    <Button ToolTip="{x:Static res:Strings.ZoomFitTip}" DockPanel.Dock="Left" Content="{x:Static res:Strings.ZoomFit}"
+                            Command="{Binding ZoomCommand}" CommandParameter="Fit">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource ToolButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Canvas.IsFitZoom}" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource SelectionFill}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource Red}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button ToolTip="{x:Static res:Strings.ZoomActualTip}" DockPanel.Dock="Left" Content="{x:Static res:Strings.Zoom100}"
+                            Command="{Binding ZoomCommand}" CommandParameter="Actual">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource ToolButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Canvas.IsActualZoom}" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource SelectionFill}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource Red}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button ToolTip="{x:Static res:Strings.ZoomDoubleTip}" DockPanel.Dock="Left" Content="{x:Static res:Strings.Zoom200}"
+                            Command="{Binding ZoomCommand}" CommandParameter="Double">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource ToolButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Canvas.IsDoubleZoom}" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource SelectionFill}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource Red}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                     <Menu DockPanel.Dock="Right" IsMainMenu="False" Background="{StaticResource Clear}" VerticalAlignment="Center">
                         <MenuItem ToolTip="{x:Static res:Strings.ProblemsTip}" x:Name="ProblemsMenu">
                             <MenuItem.Header><TextBlock Text="{Binding ProblemsText}" /></MenuItem.Header>

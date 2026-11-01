@@ -19,6 +19,10 @@ namespace Marquee.Editor.Shell;
 /// after the control with focus has had them, so text boxes and menus keep theirs.
 public partial class MainWindow : Window
 {
+    public static RoutedCommand CanvasZoomInCommand { get; } = new();
+    public static RoutedCommand CanvasZoomOutCommand { get; } = new();
+    public static RoutedCommand CanvasFitCommand { get; } = new();
+
     readonly MainViewModel _model;
 
     public MainWindow(MainViewModel model)
@@ -160,6 +164,31 @@ public partial class MainWindow : Window
         if (_model.CanSaveToFolder) SaveMenu.Items.Add(Item(new MenuChoice(Strings.SaveToFolder, _model.SaveToFolderCommand, Strings.SaveToFolderTip)));
     }
 
+    void CanZoomCanvas(object sender, CanExecuteRoutedEventArgs e)
+    {
+        e.CanExecute = _model.Canvas.Session is not null
+            && (Keyboard.FocusedElement is not { } focused || !IsTyping(focused));
+        e.Handled = true;
+    }
+
+    void OnCanvasZoomIn(object sender, ExecutedRoutedEventArgs e)
+    {
+        CanvasArea.ZoomBy(1);
+        e.Handled = true;
+    }
+
+    void OnCanvasZoomOut(object sender, ExecutedRoutedEventArgs e)
+    {
+        CanvasArea.ZoomBy(-1);
+        e.Handled = true;
+    }
+
+    void OnCanvasFit(object sender, ExecutedRoutedEventArgs e)
+    {
+        _model.Canvas.Zoom = null;
+        e.Handled = true;
+    }
+
     void OnKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Handled || IsTyping(e.OriginalSource)) return;
@@ -180,7 +209,17 @@ public partial class MainWindow : Window
         if (!_model.TryClose()) e.Cancel = true;
     }
 
-    static bool IsTyping(object source) => source is TextBoxBase or PasswordBox or ComboBox { IsEditable: true };
+    static bool IsTyping(object source)
+    {
+        for (var current = source as DependencyObject; current is not null;)
+        {
+            if (current is TextBoxBase or PasswordBox or ComboBox { IsEditable: true }) return true;
+            // Template children use the visual tree; content elements (for example a Run) use the logical tree.
+            current = (current is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current) : null) ?? LogicalTreeHelper.GetParent(current);
+        }
+        return false;
+    }
 
     static void Fill(MenuItem menu, IEnumerable<MenuChoice?> choices)
     {

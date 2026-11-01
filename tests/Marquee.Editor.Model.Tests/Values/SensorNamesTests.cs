@@ -9,6 +9,12 @@ public class SensorNamesTests
 {
     [Theory]
     [InlineData("cpu.temp", "CPU temperature", SensorCategory.Cpu, "°C")]
+    [InlineData("gpu.hotspot", "GPU hotspot temperature", SensorCategory.Gpu, "°C")]
+    [InlineData("ram.available", "Memory available", SensorCategory.Memory, "bytes")]
+    [InlineData("ram.total", "Memory total", SensorCategory.Memory, "bytes")]
+    [InlineData("gpu.vram_total", "GPU memory total", SensorCategory.Gpu, "bytes")]
+    [InlineData("gpu.vram_free", "GPU memory free", SensorCategory.Gpu, "bytes")]
+    [InlineData("gpu.vram_used_pct", "GPU memory used (%)", SensorCategory.Gpu, "%")]
     [InlineData("claude.seven_day.pct", "Claude Code: weekly limit used", SensorCategory.ClaudeCode, "%")]
     [InlineData("fps.1pct_low", "FPS: 1% low", SensorCategory.Gaming, "fps")]
     [InlineData("fan.case_front", "Fan: Case Front", SensorCategory.Fans, "RPM")]
@@ -22,6 +28,7 @@ public class SensorNamesTests
     {
         Assert.Equal("3.3 GB", SensorNames.Format("gpu.vram_used", Marquee.Core.Sensors.SensorValue.Of(3529506816)));
         Assert.Equal("512 B", SensorNames.Format("ram.used", Marquee.Core.Sensors.SensorValue.Of(512)));
+        Assert.Equal("12.5 GB", SensorNames.Format("gpu.vram_free", Marquee.Core.Sensors.SensorValue.Of(12849.0 * 1024 * 1024)));
     }
 
     [Fact]

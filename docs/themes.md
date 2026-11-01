@@ -89,12 +89,77 @@ A clock (text that shows only the time and date) offers **Time format** and
 long, short or month-and-day date, or the weekday. Select a group that holds a clock, such as
 the **Clock and date** module, and the same choices change every clock inside it.
 
+## Units and decimals
+
+To show a clock reading of **2345 MHz** as **2.35 GHz**, select a single value
+widget and choose your clock reading in the **What it shows** picker. In
+**Value format**, set **Decimals** to **2**, enter `GHz` in **Unit suffix**,
+choose **÷1000: MHz→GHz, W→kW, MB→GB** under **Scale**, then press **Apply**.
+You do not need to write a format string.
+
+Choose **0–3** decimal places; an unset choice shows **Default (up to 2)**. Choose
+**None** under **Scale** to remove scaling. Enter the suffix yourself: scaling
+does not choose or change the unit label. The **Raw format** text box remains
+available for manual editing. If a format is custom, choosing settings leaves
+it intact until you explicitly press **Use these number settings** to replace it.
+
+The editor writes the equivalent of this complete layout fragment:
+
+```yaml
+canvas: { orientation: landscape }
+widgets:
+  - type: value
+    at: [0, 0]
+    size: [300, 60]
+    source: gpu.clock
+    format: '{0:0,.00} GHz'
+```
+
+`gpu.clock` is an example source key; choose your actual clock reading in the
+picker. The comma in this format divides only the displayed number by 1000.
+This also applies to a `{0}` span in a value widget: the source stays unchanged
+and smoothing is preserved. Warning and when rules still compare the reading
+in MHz. Keep their thresholds unchanged.
+
+For ordinary text, insert a clock reading chip, choose **÷1000: MHz→GHz,
+W→kW, MB→GB** from its **Scale** submenu, choose **2 decimals**, and type
+` GHz` after the chip. This produces the equivalent text template
+`{(gpu.clock) / 1000:0.00} GHz`, which also displays **2.35 GHz**. Ordinary text
+chips use division in their expressions; the unit text is separate from the chip.
+
+Styled text spans use the same chip controls. For a `{0}` span in a value
+widget, the same choices and suffix produce `{0:0,.00} GHz`. If its custom
+format disables **Scale**, choose decimals first to replace that numeric
+pattern and enable scaling.
+
+÷1000 divides by exactly 1000, so it suits readings already in MHz, W or decimal MB.
+A byte count needs the `bytes` helper, which scales by 1024 and picks the unit.
+
 ## Colours, fonts and styles
 
 Click a colour swatch to choose a colour. Paints that support gradients offer
 **Linear** and **Radial**: edit colours and stops, then adjust the angle or
 centre and radius. Text colour, box fill and border are separate settings. For
 gradient letters, use the text fill setting rather than the box's fill.
+
+In the colour picker, type a whole number from 0 to 100 in **Opacity** beside
+the transparency strip. Press Enter or leave the field to apply it: 0% is
+fully transparent and 100% is fully opaque. The strip, percentage and hex
+box update together. Properties shows a percentage beside colours that are
+not fully opaque, for example `#FF0000 · 50%`.
+
+Colour opacity is stored as the final two digits of `#RRGGBBAA`: `00` is
+transparent and `FF` is opaque. Setting red to 50% writes `#FF000080`;
+the percentage display is rounded because alpha has 256 possible values.
+Opaque colours use `#RRGGBB`, and theme files also accept `transparent`.
+Quote hex colours in YAML so that `#` is not treated as a comment.
+
+**Opacity** changes just that colour, including an individual gradient
+stop. **Widget opacity** affects the whole widget, including its colours
+and contents: 0% hides the widget and 100% is fully opaque, applying no
+additional fading. This setting still uses the `opacity` theme key with
+values from 0 to 1; for example, 50% is stored as `opacity: 0.5`.
+Shader input colours use RGB only and have no colour opacity field.
 
 Choose a font available on the PC, use the built-in Inter, or import a font
 file into the theme. A system font name relies on the receiving PC having that
@@ -220,6 +285,72 @@ good preview remains while you fix the file. **Keep editing in your text
 editor** lets you continue there. **Revert to opened version…** in the theme
 menu returns to the version from when you opened the theme; Undo can bring
 your subsequent changes back.
+
+## Sharing a theme
+
+In the editor, open the **Theme** menu and choose **Export theme…**. Choose
+where to save `<theme>.zip`. The ZIP uses the editor's current text, including
+edits that haven't been saved yet, and the assets it references. Export does not
+force a save or delete unused files from your source theme. Export includes any
+file in the theme folder that the layout mentions by name, not only images,
+videos, shaders and fonts. It refuses hidden files, ZIPs, backups, temporary
+files and links.
+System fonts are not automatically bundled; a referenced font file inside the
+theme is included.
+
+To receive a theme, choose **New theme…**, then **Import theme…** on the start
+screen, or choose **Import theme…** in the tray menu. Select the ZIP directly;
+do not unzip it manually. The archive must contain `layout.yaml` at its root,
+or inside a single wrapper folder. Marquee validates it before installation.
+An invalid ZIP shows its diagnostics and installs nothing. Validation errors
+must be fixed; warnings can accompany a successful import or export. Only `layout.yaml`
+and referenced image, video, font and shader files are installed; the import report
+lists any skipped files. Only import ZIPs you trust: an imported theme's shaders
+and videos run as soon as it opens in the editor preview.
+
+Imports go into `%LOCALAPPDATA%\Marquee\themes`. If the name already exists,
+choose **Rename**, **Replace** or **Cancel**. With **Replace**, the imported folder
+takes the old one's place, removing files left over from the old version. If the
+theme is open in an editor, close that editor and retry, or import under another
+name. If a file being shown on screen prevents replacement, switch themes from
+the tray, then retry.
+
+If Marquee is interrupted while replacing a theme and the new one has not been
+put in place, it puts the old one back the next time Marquee looks up or lists
+themes. If the new theme is already in place, Marquee keeps it and removes the
+backup. If it can't tell where a backup belongs, it leaves the old theme in
+`backup` inside a `.marquee-import-…` folder in your themes folder. These
+folders don't appear in the theme list. If it can't remove a backup after a
+successful import, it shows you where the backup is kept.
+
+An import from the start screen or tray opens the resulting theme in the editor.
+The imported theme appears in the tray's theme list the next time you open the menu;
+import never switches which theme is active or changes `config.yaml`. Replacing
+the active theme updates what is on screen, and later editor saves continue to
+update it.
+**Add image…** and **Add video…** add individual assets to the open theme;
+use **Import theme…** for a complete theme ZIP.
+
+You can also share themes from a normal, non-administrator terminal. Export
+takes a folder path, rather than a theme catalog name:
+
+```powershell
+marquee theme export .\my-theme
+marquee theme export .\my-theme .\shared-theme.zip
+marquee theme import .\shared-theme.zip
+marquee theme import .\shared-theme.zip --name my-theme-copy
+marquee theme import .\shared-theme.zip --replace
+```
+
+Without an output path, export writes `<folder-name>.zip` in the current
+directory. To overwrite an existing ZIP, add `--replace` to the export command.
+Import's `--name` chooses the installed name; `--replace` permits replacing an existing
+theme under that name. Both commands refuse to run elevated.
+
+The commands never prompt, so they can run in scripts. A collision exits with
+code `1` and guidance to use `--name` or `--replace` as appropriate. Success,
+including success with validation warnings, exits `0`; invalid input, refused
+operations, I/O failures and locks exit `1`; command usage errors exit `2`.
 
 ## Write YAML by hand
 

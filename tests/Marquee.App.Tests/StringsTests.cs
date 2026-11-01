@@ -16,6 +16,7 @@ public class StringsTests
     public void Messages_come_from_the_compiled_English_resources()
     {
         Assert.Equal("Open themes folder", Strings.MenuOpenThemesFolder);
+        Assert.Equal("Import theme…", Strings.MenuImportTheme);
         Assert.Equal("example-landscape · 30 fps · Universal Screen 8.8", Strings.StatusShowing("example-landscape", 29.6, "Universal Screen 8.8"));
     }
 
@@ -99,6 +100,7 @@ public class StringsTests
 
         Assert.Equal("[!example-landscape · 30 fps · Universal Screen 8.8!]", menu[0].Text);
         Assert.Equal("[!Quit!]", menu[^1].Text);
+        Assert.Equal("[!Import theme…!]", Assert.Single(menu, item => item.Key == MenuKeys.ImportTheme).Text);
         Assert.All(menu.Where(item => !item.IsSeparator), item => Assert.StartsWith("[!", item.Text));
     }
 

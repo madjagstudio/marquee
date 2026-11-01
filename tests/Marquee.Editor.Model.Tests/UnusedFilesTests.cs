@@ -88,6 +88,24 @@ public class UnusedFilesTests
     static IEnumerable<string> Paths(IEnumerable<UnusedFile> files) => files.Select(file => file.Path);
 
     [Fact]
+    public void Reference_discovery_reuses_every_place_and_normalizes_paths()
+    {
+        using var theme = EveryPlaceTheme("images/commented.png", "unused.txt");
+        Assert.Equal(Named.Order(StringComparer.OrdinalIgnoreCase), UnusedFiles.ReferencedFiles(theme.Folder, EveryPlace),
+            StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Reference_discovery_includes_keys_and_coincidental_text_but_not_comments()
+    {
+        using var theme = TempTheme.With("nested: { './notes.txt': [images/used.png] }\n# unused.txt\n");
+        Write(theme, "notes.txt");
+        Write(theme, "images/used.png");
+        Write(theme, "unused.txt");
+        Assert.Equal(["images/used.png", "notes.txt"], UnusedFiles.ReferencedFiles(theme.Folder, theme.Text));
+    }
+
+    [Fact]
     public void The_fixture_is_a_theme()
     {
         // Every place it names a file is a place the parser reads one from.

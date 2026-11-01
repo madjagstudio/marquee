@@ -27,11 +27,20 @@ public static class HardwareKeyMap
         new("cpu.temp", HardwareKind.Cpu, ReadingKind.Temperature, ["CPU Package", "Core (Tctl/Tdie)", "CPU (Tctl/Tdie)", "Core (Tctl)", "CPU (Tctl)", "Core Max", "Core Average"]),
         new("cpu.load", HardwareKind.Cpu, ReadingKind.Load, ["CPU Total", "Total CPU Usage"]),
         new("cpu.power", HardwareKind.Cpu, ReadingKind.Power, ["CPU Package", "Package", "CPU Package Power"]),
-        new("gpu.temp", HardwareKind.Gpu, ReadingKind.Temperature, ["GPU Core", "GPU Temperature"]),
-        new("gpu.load", HardwareKind.Gpu, ReadingKind.Load, ["GPU Core", "GPU Core Load", "GPU Utilization", "D3D 3D"]),
-        new("gpu.clock", HardwareKind.Gpu, ReadingKind.Clock, ["GPU Core", "GPU Clock"]),
-        new("gpu.power", HardwareKind.Gpu, ReadingKind.Power, ["GPU Package", "GPU Power"]),
-        new("gpu.vram_used", HardwareKind.Gpu, ReadingKind.Bytes, ["GPU Memory Used", "GPU Memory Allocated", "GPU D3D Memory Dedicated", "D3D Dedicated Memory Used"]),
+        new("gpu.temp", HardwareKind.Gpu, ReadingKind.Temperature, ["GPU Core", "GPU Temperature"], DeviceFirst: true),
+        new("gpu.load", HardwareKind.Gpu, ReadingKind.Load, ["GPU Core", "GPU Core Load", "GPU Utilization", "D3D 3D"], DeviceFirst: true),
+        new("gpu.clock", HardwareKind.Gpu, ReadingKind.Clock,
+        [
+            "GPU Core", "GPU Clock",
+            "GPU Shader Clock", // HWiNFO, AMD Radeon
+        ], DeviceFirst: true),
+        new("gpu.power", HardwareKind.Gpu, ReadingKind.Power,
+        [
+            "GPU Package", "GPU Power",
+            "Total Board Power (TBP)", // HWiNFO, AMD Radeon, whole-board power
+            "Total Graphics Power (TGP)", // HWiNFO, AMD Radeon, fallback when board power is unavailable
+        ], DeviceFirst: true),
+        new("gpu.vram_used", HardwareKind.Gpu, ReadingKind.Bytes, ["GPU Memory Used", "GPU Memory Allocated", "GPU D3D Memory Dedicated", "D3D Dedicated Memory Used"], DeviceFirst: true),
         new("ram.used_pct", HardwareKind.Memory, ReadingKind.Load, ["Memory", "Physical Memory Load"]),
         new("ram.used", HardwareKind.Memory, ReadingKind.Bytes, ["Memory Used", "Physical Memory Used"]),
 
@@ -60,6 +69,15 @@ public static class HardwareKeyMap
             "GPU Core Voltage", // LibreHardwareMonitor (NvidiaGpu) and HWiNFO, NVIDIA
             "GPU Core", // LibreHardwareMonitor, AMD and Intel (AmdGpu, IntelDiscreteGpu, IntelIntegratedGpu)
         ], DeviceFirst: true),
+
+        // Device first, like gpu.voltage: the card's hotspot, not an integrated GPU's. Exact labels only: "GPU Memory"
+        // and "GPU Memory Junction" are memory temperatures.
+        new("gpu.hotspot", HardwareKind.Gpu, ReadingKind.Temperature,
+        [
+            "GPU Hot Spot", // LibreHardwareMonitor, NVIDIA and AMD (NvidiaGpu, AmdGpu)
+            "GPU Hot Spot Temperature", // HWiNFO, NVIDIA and AMD
+        ], DeviceFirst: true),
+        new("ram.available", HardwareKind.Memory, ReadingKind.Bytes, ["Memory Available", "Physical Memory Available"]),
     ];
 
     /// CPU clock readings that aren't core clocks.
@@ -75,10 +93,20 @@ public static class HardwareKeyMap
         "GPU Memory Allocated", "GPU D3D Memory Dedicated", // HWiNFO
     ];
 
-    /// For each key the first matching reading wins, so sources list the preferred device first (a discrete GPU
-    /// before an integrated one). A key with several rules takes the first rule that matches. gpu.voltage and gpu.fan
-    /// take the preferred GPU first, then its best reading (see PreferredGpu); the older gpu.* keys match labels across
-    /// GPUs as they always have. cpu.clock is the fastest core; every fan becomes fan.{slug of its label}.
+    /// A GPU's dedicated memory as each source names it: what is in use, what is free, and the size. A family's figures
+    /// describe one pool, so they are never mixed with another family's. HWiNFO reports no size.
+    static readonly (string Used, string Free, string? Total)[] VramFamilies =
+    [
+        ("GPU Memory Used", "GPU Memory Free", "GPU Memory Total"), // LibreHardwareMonitor, from the GPU driver
+        ("D3D Dedicated Memory Used", "D3D Dedicated Memory Free", "D3D Dedicated Memory Total"), // LibreHardwareMonitor, from Direct3D
+        ("GPU Memory Allocated", "GPU Memory Available", null), // HWiNFO
+    ];
+
+    /// Each rule takes its best label, then the first matching reading. GPU rules choose the preferred candidate GPU
+    /// first (see PreferredGpu), as does gpu.fan. A key with several rules takes the first rule that matches.
+    /// gpu.vram_total, gpu.vram_free and gpu.vram_used_pct come from one family of the preferred GPU's memory figures
+    /// (see AddVram). cpu.clock is the fastest core. ram.total is ram.used plus ram.available, when the source reports
+    /// both. Every fan becomes fan.{slug of its label}.
     public static IReadOnlyDictionary<string, double> Map(IReadOnlyList<HardwareReading> readings)
     {
         var keys = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -103,6 +131,10 @@ public static class HardwareKeyMap
             }
         }
 
+        // The size of physical memory is what is in use plus what is available; neither source reports it outright.
+        if (keys.TryGetValue("ram.used", out var ramUsed) && keys.TryGetValue("ram.available", out var ramAvailable))
+            keys["ram.total"] = ramUsed + ramAvailable;
+
         var coreClocks = readings
             .Where(r => r.Hardware == HardwareKind.Cpu && r.Kind == ReadingKind.Clock)
             .Where(r => !NotCoreClocks.Any(word => r.Label.Contains(word, StringComparison.OrdinalIgnoreCase)))
@@ -120,7 +152,39 @@ public static class HardwareKeyMap
         if (PreferredGpu(gpuFans, readings) is { } fanDevice)
             keys["gpu.fan"] = gpuFans.First(r => r.Device == fanDevice).Value;
 
+        AddVram(keys, readings);
         return keys;
+    }
+
+    /// gpu.vram_total, gpu.vram_free and gpu.vram_used_pct, from the preferred GPU's first family with at least two of
+    /// its three figures; the third is worked out from the other two. The percentage is used ÷ size, never
+    /// LibreHardwareMonitor's "GPU Memory" load, which on AMD is the memory controller's activity. Nothing is written
+    /// when no family has two figures, and no percentage when the size is 0.
+    static void AddVram(Dictionary<string, double> keys, IReadOnlyList<HardwareReading> readings)
+    {
+        var memory = readings.Where(r => r.Hardware == HardwareKind.Gpu && r.Kind == ReadingKind.Bytes).ToList();
+        var labelled = memory.Where(r => VramFamilies.Any(family =>
+            string.Equals(r.Label, family.Used, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(r.Label, family.Free, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(r.Label, family.Total, StringComparison.OrdinalIgnoreCase))).ToList();
+        if (PreferredGpu(labelled, readings) is not { } device) return;
+
+        double? Figure(string? label) => label is null ? null
+            : memory.FirstOrDefault(r => r.Device == device && string.Equals(r.Label, label, StringComparison.OrdinalIgnoreCase))?.Value;
+
+        foreach (var family in VramFamilies)
+        {
+            var (used, free, total) = (Figure(family.Used), Figure(family.Free), Figure(family.Total));
+            if ((used.HasValue ? 1 : 0) + (free.HasValue ? 1 : 0) + (total.HasValue ? 1 : 0) < 2) continue;
+
+            total ??= used + free;
+            free ??= total - used;
+            used ??= total - free;
+            keys["gpu.vram_total"] = total!.Value;
+            keys["gpu.vram_free"] = free!.Value;
+            if (total > 0) keys["gpu.vram_used_pct"] = used!.Value / total.Value * 100;
+            return;
+        }
     }
 
     /// Of the devices the candidate readings come from, the one reporting the most dedicated memory, which is the card

@@ -20,11 +20,15 @@ public sealed partial class MainViewModel
 
     public RelayCommand CleanUpCommand { get; private set; } = null!;
 
+    public RelayCommand ExportThemeCommand { get; private set; } = null!;
+    bool _exportingTheme;
+
     /// The theme menu's actions on the open theme, after the themes and the examples: clean up its unused files, and put
     /// it back as it was opened (asked first; the banner offers it too while paused, and "Keep editing" doesn't hide this).
     public IReadOnlyList<MenuChoice> ThemeActions() =>
     [
         new(Strings.CleanUpMenu, CleanUpCommand, Strings.CleanUpTip),
+        new(Strings.ExportThemeMenu, ExportThemeCommand, Strings.ExportThemeTip),
         new(Strings.RevertMenu, RevertCommand, Strings.RevertTip),
     ];
 
@@ -40,6 +44,7 @@ public sealed partial class MainViewModel
         AddImageCommand = new RelayCommand(() => AddFile(AssetKind.Image), () => CanEdit);
         AddVideoCommand = new RelayCommand(() => AddFile(AssetKind.Video), () => CanEdit);
         CleanUpCommand = new RelayCommand(CleanUp, () => CanEdit);
+        ExportThemeCommand = new RelayCommand(() => _ = ExportThemeAsync(), () => CanEdit && !_exportingTheme);
     }
 
     void RefreshFileCommands()
@@ -47,6 +52,42 @@ public sealed partial class MainViewModel
         AddImageCommand.Refresh();
         AddVideoCommand.Refresh();
         CleanUpCommand.Refresh();
+        ExportThemeCommand.Refresh();
+    }
+
+    /// Export a snapshot of the current document and its referenced assets.
+    public async Task ExportThemeAsync()
+    {
+        if (_workspace is not { } workspace || !CanEdit || _exportingTheme) return;
+        _exportingTheme = true;
+        ExportThemeCommand.Refresh();
+        try
+        {
+            var folder = workspace.Session.Folder;
+            var text = workspace.Session.Document.Text;
+            var dialogs = _environment.Dialogs;
+            if (dialogs.PickThemeExportFile(workspace.Name + ".zip") is not { } destination) return;
+            var exporter = new ThemeExport(_environment.ThemeValidator, _environment.IsElevated);
+            Report(Strings.ThemeExportProgress);
+            var report = await Task.Run(() => exporter.Write(folder, text, destination, overwrite: true));
+            Report(report.Errors == 0 ? Strings.ThemeExportSucceeded(destination) : Strings.ThemeExportFailed);
+            if (report.Issues.Count > 0) dialogs.ShowThemeReport(report);
+        }
+        catch (ThemeSharingException ex)
+        {
+            Report(Strings.ThemeExportFailed);
+            _environment.Dialogs.ShowError(ThemeSharingMessages.Describe(ex));
+        }
+        catch (Exception ex)
+        {
+            Report(Strings.ThemeExportFailed);
+            _environment.Dialogs.ShowError(ThemeSharingMessages.Describe(new ThemeSharingException(ThemeSharingFailure.Io, ex.Message, ex)));
+        }
+        finally
+        {
+            _exportingTheme = false;
+            ExportThemeCommand.Refresh();
+        }
     }
 
     /// "Add image…" or "Add video…": asks for the file, copies it into the theme (checked as the theme loader would load

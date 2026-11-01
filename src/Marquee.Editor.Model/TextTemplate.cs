@@ -115,6 +115,50 @@ public static class TextTemplate
         return [token with { Format = format }];
     }
 
+    public static bool CanChangeTokenDecimals(TemplatePart.Token token) =>
+        token.Kind == TokenKind.Reading && token.Syntax?.Helper is null;
+
+    static DisplayFormat? TokenNumberFormat(TemplatePart.Token token) =>
+        NumericDisplay.ReadFormat(token.Format is null ? null : "{0:" + token.Format + "}");
+
+    public static bool CanChangeTokenScale(TemplatePart.Token token, bool ownValue)
+    {
+        if (!CanChangeTokenDecimals(token)) return false;
+        var format = TokenNumberFormat(token);
+        if (ownValue && token.Key == "0") return format is not null;
+        // Unknown comma patterns may already scale; combined format and expression scaling
+        // also needs an explicit raw edit rather than guessing which division to remove.
+        return !(format is null && token.Format?.Contains(',') == true)
+            && NumericDisplay.CanChangeSourceScale(token.Key)
+            && !(format?.Scale == DisplayScale.DivideBy1000
+                && NumericDisplay.ReadSource(token.Key).Scale == DisplayScale.DivideBy1000);
+    }
+
+    public static DisplayScale TokenScale(TemplatePart.Token token, bool ownValue)
+    {
+        if (!CanChangeTokenDecimals(token)) return DisplayScale.None;
+        var formatScale = TokenNumberFormat(token)?.Scale ?? DisplayScale.None;
+        return (ownValue && token.Key == "0") || formatScale == DisplayScale.DivideBy1000 ? formatScale
+            : NumericDisplay.ReadSource(token.Key).Scale;
+    }
+
+    public static TemplatePart.Token ChangeTokenScale(TemplatePart.Token token, DisplayScale scale, bool ownValue)
+    {
+        if (!CanChangeTokenScale(token, ownValue) || TokenScale(token, ownValue) == scale) return token;
+        var format = TokenNumberFormat(token);
+        if ((ownValue && token.Key == "0") || format?.Scale == DisplayScale.DivideBy1000)
+            return token with { Format = NumericDisplay.NumberPattern(format!.Decimals,
+                divideBy1000: scale == DisplayScale.DivideBy1000) };
+        return token with { Key = NumericDisplay.WriteSource(NumericDisplay.ReadSource(token.Key) with { Scale = scale }) };
+    }
+
+    public static TemplatePart.Token ChangeTokenDecimals(TemplatePart.Token token, int? decimals, bool ownValue)
+    {
+        if (!CanChangeTokenDecimals(token)) return token;
+        return token with { Format = NumericDisplay.NumberPattern(decimals,
+            divideBy1000: TokenNumberFormat(token)?.Scale == DisplayScale.DivideBy1000) };
+    }
+
     public static string PickReading(string text, string key)
     {
         var parts = Parse(text).ToList();

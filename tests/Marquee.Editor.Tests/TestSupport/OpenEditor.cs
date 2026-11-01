@@ -30,10 +30,10 @@ sealed class OpenEditor : IDisposable
 
     /// Sets the canvas's zoom on a screen at `dpiScale`: by default 100% at 150%, so each theme pixel is two-thirds of
     /// a WPF unit, and the mouse's positions go through both.
-    public void Zoom(ZoomMode mode = ZoomMode.Actual, double dpiScale = 1.5)
+    public void Zoom(double? zoom = 1, double dpiScale = 1.5)
     {
         Canvas.SetViewport(new Size(1200, 700), dpiScale);
-        Canvas.ZoomMode = mode;
+        Canvas.Zoom = zoom;
     }
 
     /// Where theme pixel (x, y) is in the canvas view.

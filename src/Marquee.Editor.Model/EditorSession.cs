@@ -135,6 +135,9 @@ public sealed partial class EditorSession : IDisposable
     /// Raised after every change, with what changed: the text, the theme, the selection or a drag's preview.
     public event EventHandler<SessionChanges>? Changed;
 
+    /// Raised before an explicit selection change, so pending edits can finish on the current selection.
+    public event EventHandler? SelectionChanging;
+
     /// Raised when the selection changes, before Changed.
     public event EventHandler? SelectionChanged;
 
@@ -149,6 +152,7 @@ public sealed partial class EditorSession : IDisposable
         foreach (var path in paths)
             if (_tree.Find(path) is null && !IsBackgroundLayer(path) && !IsNamedStyle(path))
                 throw new ArgumentException($"There is no widget, background layer or named style at {path}.", nameof(widgets));
+        if (!paths.SequenceEqual(_selection)) SelectionChanging?.Invoke(this, EventArgs.Empty);
         Raise(SetSelection(paths));
     }
 

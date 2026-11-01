@@ -13,6 +13,34 @@ namespace Marquee.Editor.Tests;
 /// at 100% on a screen at 150% (OpenEditor.Zoom), so each one goes through the zoom and the DPI to theme pixels.
 public class CanvasInputTests
 {
+    [Theory]
+    [InlineData(0.05, 1)]
+    [InlineData(0.05, 1.5)]
+    [InlineData(0.37, 1)]
+    [InlineData(0.37, 1.5)]
+    [InlineData(1.2, 1)]
+    [InlineData(1.2, 1.5)]
+    [InlineData(8, 1)]
+    [InlineData(8, 1.5)]
+    public void Selection_move_and_overlay_use_theme_coordinates_at_any_zoom(double zoom, double dpiScale) => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        using var editor = new OpenEditor(environment, environment.AddTheme("mine"));
+        editor.Zoom(zoom, dpiScale);
+        var canvas = editor.Canvas;
+        canvas.PointerDown(editor.View(200, 150), ModifierKeys.None, 1);
+        Assert.Equal([P("widgets[0]")], editor.Session.Selection);
+        canvas.PointerMove(editor.View(500, 300), ModifierKeys.Alt);
+        Assert.True(editor.Session.IsPreviewing);
+        Assert.Equal(editor.View(400, 250), canvas.Overlay.Outlines[0][0]);
+        canvas.PointerUp(editor.View(500, 300), ModifierKeys.Alt);
+        Assert.Contains("at: [400, 250], size: [200, 100]", editor.Session.Document.Text);
+        Assert.Equal(editor.View(400, 250), canvas.Overlay.Outlines[0][0]);
+        Assert.Equal(1, editor.Session.History.Count);
+        editor.Model.Undo();
+        Assert.Equal(TestEnvironment.Layout, editor.Session.Document.Text);
+    });
+
     [Fact]
     public void A_drag_previews_the_move_and_letting_go_writes_one_undo_step() => Sta.Run(() =>
     {
@@ -77,31 +105,47 @@ public class CanvasInputTests
         Assert.Equal(TestEnvironment.Layout, editor.Session.Document.Text);
     });
 
-    [Fact]
-    public void Dragging_a_handle_resizes_and_shift_keeps_the_proportions() => Sta.Run(() =>
+    [Theory]
+    [InlineData(1, 1.5)]
+    [InlineData(0.37, 1)]
+    [InlineData(0.37, 1.5)]
+    [InlineData(1.2, 1)]
+    [InlineData(1.2, 1.5)]
+    [InlineData(8, 1)]
+    [InlineData(8, 1.5)]
+    public void Dragging_a_handle_resizes_and_shift_keeps_the_proportions(double zoom, double dpiScale) => Sta.Run(() =>
     {
         using var environment = new TestEnvironment();
         using var editor = new OpenEditor(environment, environment.AddTheme("mine"));
-        editor.Zoom();
+        editor.Zoom(zoom, dpiScale);
         editor.Session.Select([P("widgets[0]")]);
         var corner = editor.Canvas.Overlay.Handles[4].At;  // bottom-right, after the top-left, top, top-right and right
 
         Assert.Equal(editor.View(300, 200).X, corner.X, 3);
         Assert.Equal(editor.View(300, 200).Y, corner.Y, 3);
         editor.Canvas.PointerDown(corner, ModifierKeys.None, 1);
-        editor.Canvas.PointerMove(editor.View(500, 220), ModifierKeys.Shift);
-        editor.Canvas.PointerUp(editor.View(500, 220), ModifierKeys.Shift);
+        editor.Canvas.PointerMove(editor.View(500, 220), ModifierKeys.Shift | ModifierKeys.Alt);
+        editor.Canvas.PointerUp(editor.View(500, 220), ModifierKeys.Shift | ModifierKeys.Alt);
 
         Assert.Contains("at: [100, 100], size: [400, 200]", editor.Session.Document.Text);
         Assert.Equal("Resize", editor.Session.History.NextUndo!.Label);
+        Assert.Equal(1, editor.Session.History.Count);
+        Assert.Equal(editor.View(500, 300), editor.Canvas.Overlay.Outlines[0][2]);
     });
 
-    [Fact]
-    public void A_box_drawn_on_empty_canvas_selects_what_it_holds_and_shift_click_adds_or_removes() => Sta.Run(() =>
+    [Theory]
+    [InlineData(1, 1.5)]
+    [InlineData(0.37, 1)]
+    [InlineData(0.37, 1.5)]
+    [InlineData(1.2, 1)]
+    [InlineData(1.2, 1.5)]
+    [InlineData(8, 1)]
+    [InlineData(8, 1.5)]
+    public void A_box_drawn_on_empty_canvas_selects_what_it_holds_and_shift_click_adds_or_removes(double zoom, double dpiScale) => Sta.Run(() =>
     {
         using var environment = new TestEnvironment();
         using var editor = new OpenEditor(environment, environment.AddTheme("mine"));
-        editor.Zoom();
+        editor.Zoom(zoom, dpiScale);
         var canvas = editor.Canvas;
 
         canvas.PointerDown(editor.View(50, 50), ModifierKeys.None, 1);

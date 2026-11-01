@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using MediaColor = System.Windows.Media.Color;
@@ -14,12 +16,12 @@ public sealed class ColorPickedEventArgs(string hex) : EventArgs
 }
 
 /// The colour picker the properties panel and the gradient editor share, written for the editor (no packages): an HSV
-/// square and a hue strip, an alpha strip, a hex box and the recent colours (RecentColors.Shared).
+/// square and a hue strip, an alpha strip with an opacity box, a hex box and the recent colours (RecentColors.Shared).
 /// - Color is the colour shown, set from outside; the picker keeps its own hue, saturation and value (Hsva), so a
 ///   colour dragged to grey or black keeps its hue.
-/// - ColorChanging is raised as the mouse drags in the square or a strip; ColorCommitted when it is let go, a hex is
-///   typed (Enter, or leaving the box) or a recent colour is clicked. A run of ColorChanging is one undo step, closed
-///   by the ColorCommitted after it.
+/// - ColorChanging is raised as the mouse drags in the square or a strip; ColorCommitted when it is let go, a hex or
+///   opacity is typed (Enter, or leaving the box) or a recent colour is clicked. A run of ColorChanging is one undo
+///   step, closed by the ColorCommitted after it. Numeric edits commit once without preview events.
 public partial class ColorPicker : UserControl
 {
     public static readonly DependencyProperty ColorProperty = DependencyProperty.Register(nameof(Color), typeof(string),
@@ -28,6 +30,11 @@ public partial class ColorPicker : UserControl
     Hsva _hsva = new(0, 0, 1, 1);
     FrameworkElement? _dragging;
     bool _setting;
+    bool _opacityDirty;
+    bool _showingOpacity;
+    bool _hexDirty;
+    bool _showingHex;
+    Button? _recentPressed;
 
     public ColorPicker()
     {
@@ -36,10 +43,22 @@ public partial class ColorPicker : UserControl
         {
             RecentColors.Shared.Changed += OnRecentChanged;
             ShowRecent();
+            DiscardPendingEdits();
             Show();
         };
-        Unloaded += (_, _) => RecentColors.Shared.Changed -= OnRecentChanged;
+        Unloaded += (_, _) =>
+        {
+            RecentColors.Shared.Changed -= OnRecentChanged;
+            DiscardPendingEdits();
+        };
+        IsVisibleChanged += (_, _) => { if (!IsVisible) DiscardPendingEdits(); };
+        DataContextChanged += (_, _) => DiscardPendingEdits();
         SizeChanged += (_, _) => Show();
+        PreviewLostKeyboardFocus += (_, e) =>
+        {
+            // Keep the text box focused during a swatch press; only Click replaces its text.
+            if (_recentPressed is not null && ReferenceEquals(e.NewFocus, _recentPressed)) e.Handled = true;
+        };
     }
 
     /// The colour, as layout.yaml writes it.
@@ -55,8 +74,14 @@ public partial class ColorPicker : UserControl
     /// RGB shader uniforms cannot represent transparency.
     public bool ShowAlpha
     {
-        get => AlphaStrip.Visibility == Visibility.Visible;
-        set => AlphaStrip.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+        get => AlphaControls.Visibility == Visibility.Visible;
+        set
+        {
+            var visibility = value ? Visibility.Visible : Visibility.Collapsed;
+            if (!value) ShowOpacity();
+            AlphaControls.Visibility = visibility;
+            AlphaStrip.Visibility = visibility;
+        }
     }
 
     public event EventHandler<ColorPickedEventArgs>? ColorChanging;
@@ -72,11 +97,14 @@ public partial class ColorPicker : UserControl
         if (next.S == 0 || next.V == 0) next = next with { H = picker._hsva.H };
         if (next.V == 0) next = next with { S = picker._hsva.S };
         picker._hsva = next;
+        picker.DiscardPendingEdits();
         picker.Show();
     }
 
     void OnAreaDown(object sender, MouseButtonEventArgs e)
     {
+        // A drag replaces typed text even when the text box keeps keyboard focus.
+        DiscardPendingEdits();
         var area = (FrameworkElement)sender;
         _dragging = area;
         area.CaptureMouse();
@@ -116,6 +144,105 @@ public partial class ColorPicker : UserControl
         Changed(commit: false);
     }
 
+    string OpacityText() => ColorText.OpacityPercent(_hsva.ToColor())
+        .ToString(CultureInfo.InvariantCulture);
+
+    void ShowOpacity()
+    {
+        _showingOpacity = true;
+        try { OpacityBox.Text = OpacityText(); }
+        finally { _showingOpacity = false; }
+        _opacityDirty = false;
+    }
+
+    void ShowHex()
+    {
+        _showingHex = true;
+        try { HexBox.Text = ColorText.Format(_hsva.ToColor()); }
+        finally { _showingHex = false; }
+        _hexDirty = false;
+    }
+
+    /// Applies text while the picker still owns its original target.
+    public void ApplyPendingEdits()
+    {
+        if (_hexDirty) TakeHex();
+        if (_opacityDirty) TakeOpacity();
+    }
+
+    /// Flushes visible pickers, including those hosted in a popup, before their owner changes target.
+    internal static void ApplyPendingEditsWithin(DependencyObject root)
+    {
+        // A commit can rebuild the owner's visual tree, so collect the pickers first.
+        foreach (var picker in PickersWithin(root).ToList()) picker.ApplyPendingEdits();
+    }
+
+    static IEnumerable<ColorPicker> PickersWithin(DependencyObject root)
+    {
+        if (root is ColorPicker picker) { yield return picker; yield break; }
+        if (root is Popup { Child: { } child })
+            foreach (var nested in PickersWithin(child)) yield return nested;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var nested in PickersWithin(VisualTreeHelper.GetChild(root, i))) yield return nested;
+    }
+
+    /// Drops text replaced by a colour action or an external target update.
+    public void DiscardPendingEdits()
+    {
+        ShowOpacity();
+        ShowHex();
+    }
+
+    void OnHexTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_showingHex) _hexDirty = true;
+    }
+
+    void OnOpacityTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_showingOpacity) _opacityDirty = true;
+    }
+
+    void OnOpacityKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) TakeOpacity();
+        else if (e.Key == Key.Escape) ShowOpacity();
+        else return;
+        e.Handled = true;
+    }
+
+    void OnOpacityLostFocus(object sender, KeyboardFocusChangedEventArgs e) => TakeOpacity();
+
+    bool CanApplyText()
+    {
+        if (!IsVisible) return false;
+        // Popup visibility and Unloaded can lag behind IsOpen during the closing click.
+        for (DependencyObject? parent = this; parent is not null; parent = LogicalTreeHelper.GetParent(parent))
+            if (parent is Popup popup && !popup.IsOpen) return false;
+        return true;
+    }
+
+    void TakeOpacity()
+    {
+        if (!CanApplyText() || !ShowAlpha) { ShowOpacity(); return; }
+        // Only an actual edit may quantize alpha: 0x7F displays as 50 but must stay 0x7F on focus loss.
+        if (_opacityDirty && int.TryParse(OpacityBox.Text, NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out var percent)
+            && percent is >= 0 and <= 100)
+        {
+            var next = _hsva with { A = percent / 100.0 };
+            if (next.ToColor() != _hsva.ToColor())
+            {
+                _opacityDirty = false;
+                _hsva = next;
+                // Focus may already have moved to HexBox; it must start editing the newly committed colour.
+                ShowHex();
+                Changed(commit: true);
+            }
+        }
+        ShowOpacity();
+    }
+
     void OnHexKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
@@ -127,21 +254,29 @@ public partial class ColorPicker : UserControl
 
     void TakeHex()
     {
-        if (!ColorText.TryParse(HexBox.Text, out var color))
+        if (!CanApplyText() || !_hexDirty || !ColorText.TryParse(HexBox.Text, out var color))
         {
-            HexBox.Text = Color;
+            ShowHex();
             return;
         }
 
         var text = ColorText.Format(color);
-        if (text == Color) return;
+        _hexDirty = false;
+        if (text == Color) { ShowHex(); return; }
+        ShowOpacity();
         _hsva = Hsva.FromColor(color) is var next && next.S == 0 ? next with { H = _hsva.H } : next;
         Changed(commit: true);
     }
 
+    void OnRecentDown(object sender, MouseButtonEventArgs e) => _recentPressed = sender as Button;
+
+    void OnRecentLostCapture(object sender, MouseEventArgs e) => _recentPressed = null;
+
     void OnRecentClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not RecentSwatch { Hex: var hex } || !ColorText.TryParse(hex, out var color)) return;
+        DiscardPendingEdits();
+        _recentPressed = null;
         _hsva = Hsva.FromColor(color);
         Changed(commit: true);
     }
@@ -166,7 +301,7 @@ public partial class ColorPicker : UserControl
 
     void Commit() => ColorCommitted?.Invoke(this, new ColorPickedEventArgs(Color));
 
-    /// Draws the thumbs, the square's hue, the alpha strip's colour, the swatch and the hex.
+    /// Draws the thumbs, the square's hue, the alpha strip's colour, the swatch, hex and opacity percentage.
     void Show()
     {
         var color = _hsva.ToColor();
@@ -174,7 +309,9 @@ public partial class ColorPicker : UserControl
         HueFill.Fill = Frozen(new SolidColorBrush(new Hsva(_hsva.H, 1, 1, 1).ToColor()));
         AlphaFill.Fill = Frozen(new LinearGradientBrush(MediaColor.FromArgb(0, opaque.R, opaque.G, opaque.B), opaque, 0));
         Swatch.Fill = Frozen(new SolidColorBrush(color));
-        if (!HexBox.IsKeyboardFocused) HexBox.Text = ColorText.Format(color);
+        if (!HexBox.IsKeyboardFocused || !_hexDirty) ShowHex();
+        // Layout refreshes preserve pending text; colour actions discard it before changing the colour.
+        if (!OpacityBox.IsKeyboardFocused || !_opacityDirty) ShowOpacity();
 
         Place(SquareThumb, _hsva.S * Square.ActualWidth - 6, (1 - _hsva.V) * Square.ActualHeight - 6);
         Place(HueThumb, (_hsva.H % 360 + 360) % 360 / 360 * HueStrip.ActualWidth - 3, 0);
@@ -214,5 +351,23 @@ public partial class ColorPicker : UserControl
             brush.Freeze();
             return new RecentSwatch(hex, brush);
         }
+    }
+}
+
+/// Commits text while IsOpen is still true, before WPF hides the picker or moves focus elsewhere.
+public sealed class ColorPickerPopup : Popup
+{
+    static ColorPickerPopup()
+    {
+        var coerce = IsOpenProperty.GetMetadata(typeof(Popup)).CoerceValueCallback;
+        IsOpenProperty.OverrideMetadata(typeof(ColorPickerPopup), new FrameworkPropertyMetadata(false, null,
+            (owner, value) =>
+            {
+                var popup = (ColorPickerPopup)owner;
+                var next = coerce?.Invoke(owner, value) ?? value;
+                if (popup.IsOpen && next is false && popup.Child is { } child)
+                    ColorPicker.ApplyPendingEditsWithin(child);
+                return next;
+            }));
     }
 }

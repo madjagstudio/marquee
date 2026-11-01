@@ -1,3 +1,4 @@
+using Marquee.Core.Files;
 using System.Globalization;
 using System.IO.Compression;
 
@@ -14,14 +15,6 @@ namespace Marquee.Core.Themes.Validation;
 sealed class ThemeZip : IDisposable
 {
     const string MacMetadataFolder = "__MACOSX";
-
-    /// Names Windows reserves for devices, with or without an extension: a file can't be called nul.png.
-    static readonly HashSet<string> DeviceNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "CON", "PRN", "AUX", "NUL",
-        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-    };
 
     static readonly char[] InvalidNameChars = Path.GetInvalidFileNameChars();
 
@@ -185,7 +178,7 @@ sealed class ThemeZip : IDisposable
     static bool IsValidName(string name) =>
         name.IndexOfAny(InvalidNameChars) < 0 &&
         !name.EndsWith('.') && !name.EndsWith(' ') &&
-        !DeviceNames.Contains(name.Split('.')[0]);
+        !WindowsFileNames.IsDeviceName(name);
 
     /// "" when the theme is at the top of the zip, the folder's name when it is in the zip's only top-level folder, or
     /// null (with an issue saying where layout.yaml should be) otherwise.

@@ -9,6 +9,17 @@ namespace Marquee.Editor.Tests;
 /// screen), else the tray's default example.
 public class EditorArgumentsTests
 {
+    [Theory]
+    [InlineData("--unknown")]
+    [InlineData("--import")]
+    [InlineData("--new")]
+    public void Switches_are_not_resolved_as_theme_names(string argument)
+    {
+        using var environment = new TestEnvironment();
+        Assert.Equal(ThemeTarget.Failed(Strings.Usage),
+            EditorArguments.Resolve([argument], environment.Environment.Locator, environment.ConfigFile));
+    }
+
     [Fact]
     public void A_theme_name_on_the_command_line_is_found_in_the_theme_folders()
     {

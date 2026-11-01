@@ -37,6 +37,9 @@ public sealed record EditorEnvironment
 
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
+    public Marquee.Core.Themes.Validation.ThemeValidator ThemeValidator { get; init; } =
+        Marquee.Core.Themes.Validation.ThemeValidator.Default;
+
     /// Whether this process runs elevated, which the editor refuses: files it saved then would belong to
     /// Administrators, and the user's own unelevated editor could be locked out of them. The check the tray and
     /// `marquee edit` use (ProcessElevation), so all three agree; with UAC off, an administrator's token counts as

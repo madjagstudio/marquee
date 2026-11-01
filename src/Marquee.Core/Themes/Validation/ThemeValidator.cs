@@ -15,6 +15,8 @@ public sealed class ThemeValidator
     readonly VideoProbe _videoProbe;
     readonly ThemeLimits _limits;
 
+    public ThemeLimits Limits => _limits;
+
     internal ThemeValidator(ShaderProbe shaderProbe, VideoProbe videoProbe, ThemeLimits limits)
     {
         _shaderProbe = shaderProbe;
@@ -55,9 +57,60 @@ public sealed class ThemeValidator
             return Report(Path.GetFileName(full), null, issues);
         }
 
-        using var zip = ThemeZip.Extract(full, _limits, issues);
-        var name = zip.ThemeName ?? Path.GetFileNameWithoutExtension(full);
-        return zip.ThemeFolder is { } folder ? ValidateFolder(folder, name, fpsOverride, issues) : Report(name, null, issues);
+        using var zip = OpenZip(full, fpsOverride);
+        return zip.Report;
+    }
+
+    /// Validates a .zip with the same checks as Validate, retaining the extracted files until the result is disposed.
+    /// Only a theme with no errors exposes a folder for installation; warnings do not prevent use.
+    public ValidatedThemeZip OpenZip(string zipPath, int? fpsOverride = null)
+    {
+        var issues = new List<ThemeIssue>();
+        string full;
+        try
+        {
+            full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(zipPath));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            issues.Add(ThemeIssue.Error("", "This is not a valid path."));
+            return new ValidatedThemeZip(Report(zipPath, null, issues), null);
+        }
+
+        if (Directory.Exists(full))
+        {
+            issues.Add(ThemeIssue.Error("", "Import needs a .zip file; this is a folder."));
+            return new ValidatedThemeZip(Report(Path.GetFileName(full), null, issues), null);
+        }
+
+        var isZip = string.Equals(Path.GetExtension(full), ".zip", StringComparison.OrdinalIgnoreCase);
+        if (!File.Exists(full))
+        {
+            issues.Add(ThemeIssue.Error("", isZip ? "The zip file does not exist." : "The theme folder does not exist."));
+            return new ValidatedThemeZip(Report(Path.GetFileName(full), null, issues), null);
+        }
+
+        if (!isZip)
+        {
+            issues.Add(ThemeIssue.Error("", "This is neither a theme folder nor a .zip of one."));
+            return new ValidatedThemeZip(Report(Path.GetFileName(full), null, issues), null);
+        }
+
+        var zip = ThemeZip.Extract(full, _limits, issues);
+        try
+        {
+            var name = zip.ThemeName ?? Path.GetFileNameWithoutExtension(full);
+            var report = zip.ThemeFolder is { } folder
+                ? ValidateFolder(folder, name, fpsOverride, issues)
+                : Report(name, null, issues);
+            return new ValidatedThemeZip(report, zip);
+        }
+        catch
+        {
+            // Ownership transfers only after validation returns, including if an unexpected probe failure escapes.
+            zip.Dispose();
+            throw;
+        }
     }
 
     ThemeReport ValidateFolder(string folder, string name, int? fpsOverride, List<ThemeIssue> issues)

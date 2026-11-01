@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Marquee.Core.Themes;
+using Marquee.Core.Themes.Validation;
 using Marquee.Editor.Model;
 using Marquee.Editor.Model.Values;
 using Marquee.Editor.Session;
@@ -27,7 +28,7 @@ sealed class TestEnvironment : IDisposable
     readonly TempFolder _root = new();
 
     /// `time` is the editor's clock, for autosave and recovery: the real one unless a test moves it itself.
-    public TestEnvironment(TimeProvider? time = null)
+    public TestEnvironment(TimeProvider? time = null, ThemeValidator? themeValidator = null)
     {
         Directory.CreateDirectory(UserThemes);
         Directory.CreateDirectory(InstalledThemes);
@@ -44,6 +45,8 @@ sealed class TestEnvironment : IDisposable
             Clipboard = Clipboard,
             IsElevated = () => false,
             Time = time ?? TimeProvider.System,
+            ThemeValidator = themeValidator ?? new ThemeValidator((_, _, _) => TimeSpan.Zero,
+                (_, _) => new(TimeSpan.Zero, TimeSpan.Zero), ThemeLimits.Default),
         };
     }
 

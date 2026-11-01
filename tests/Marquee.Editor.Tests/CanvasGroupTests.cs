@@ -17,7 +17,7 @@ public class CanvasGroupTests
         var reports = new List<string>();
         using var canvas = new CanvasViewModel(_ => true, environment.Clipboard, reports.Add, TimeProvider.System);
         canvas.Attach(editor.Workspace);
-        canvas.ZoomMode = ZoomMode.Actual;
+        canvas.Zoom = 1;
         var point = canvas.Transform.ToView(new SkiaSharp.SKPoint(1035, 135));
         canvas.PointerDown(point, keys, 1);
         canvas.PointerUp(point, keys);

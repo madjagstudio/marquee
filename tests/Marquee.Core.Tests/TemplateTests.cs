@@ -1,10 +1,40 @@
 using Marquee.Core.Expressions;
+using Marquee.Core.Sensors;
 using Marquee.Core.Tests.TestSupport;
 
 namespace Marquee.Core.Tests;
 
 public class TemplateTests
 {
+    [Fact]
+    public void Scaled_own_value_span_uses_the_supplied_value()
+    {
+        var template = Template.Parse("{0:0,.00} GHz", withValue: true);
+        var snapshot = SensorSnapshot.Of(DateTimeOffset.UtcNow, new Dictionary<string, SensorEntry>());
+        Assert.True(template.ShowsValue);
+        Assert.Empty(template.Keys);
+        Assert.Equal("2.35 GHz", template.Render(snapshot, value: SensorValue.Of(2345)).Text);
+        Assert.False(template.Render(snapshot, value: SensorValue.Of(2345)).Stale);
+    }
+
+    [Theory]
+    [InlineData("{0}", "0")]
+    [InlineData("{0:0,.00} GHz", "0.00 GHz")]
+    [InlineData("{(0) / 1000:0.00} GHz", "0.00 GHz")]
+    public void Zero_outside_own_value_context_ignores_the_supplied_value(string text, string expected)
+    {
+        var template = Template.Parse(text);
+        Assert.False(template.ShowsValue);
+        Assert.Empty(template.Keys);
+        Assert.Equal(new TemplateResult(expected, false), template.Render(TestSensors.Of(), value: SensorValue.Of(2345)));
+    }
+
+    [Theory]
+    [InlineData("{0:0.00} GHz")]
+    [InlineData("{0:0,.00} GHz")]
+    public void Missing_own_value_still_shows_a_dash_and_marks_the_span_stale(string text) =>
+        Assert.Equal(new TemplateResult("— GHz", true), Template.Parse(text, withValue: true).Render(TestSensors.Of()));
+
     static TemplateResult Render(string template, params (string, object)[] values) =>
         Template.Parse(template).Render(TestSensors.Of(values));
 

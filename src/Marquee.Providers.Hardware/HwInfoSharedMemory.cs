@@ -61,7 +61,8 @@ public static class HwInfoSharedMemory
         return readings;
     }
 
-    /// HWiNFO readings → canonical readings. Sensors are grouped by their names ("CPU [#0]: …", "GPU [#0]: …");
+    /// HWiNFO readings → canonical readings. Sensors are grouped by their names ("CPU [#0]: …", "GPU [#0]: …",
+    /// "dGPU [#0]: …", "iGPU [#1]: …");
     /// physical memory readings live under the "System" sensor. Fans use the label the user gave them, if any.
     public static IReadOnlyList<HardwareReading> ToHardware(IEnumerable<HwInfoReading> readings)
     {
@@ -76,6 +77,7 @@ public static class HwInfoSharedMemory
                 HwInfoReadingType.Clock => (ReadingKind.Clock, 1.0),
                 HwInfoReadingType.Usage => (ReadingKind.Load, 1.0),
                 HwInfoReadingType.Voltage => (ReadingKind.Voltage, 1.0),
+                HwInfoReadingType.Other when r.Unit == "%" => (ReadingKind.Load, 1.0),
                 HwInfoReadingType.Other when r.Unit == "MB" => (ReadingKind.Bytes, 1024.0 * 1024),
                 HwInfoReadingType.Other when r.Unit == "GB" => (ReadingKind.Bytes, 1024.0 * 1024 * 1024),
                 _ => (null, 0),
@@ -95,7 +97,9 @@ public static class HwInfoSharedMemory
     static HardwareKind Hardware(HwInfoReading r) =>
         r.Label.StartsWith("Physical Memory", StringComparison.OrdinalIgnoreCase) ? HardwareKind.Memory
         : r.Sensor.StartsWith("CPU", StringComparison.OrdinalIgnoreCase) ? HardwareKind.Cpu
-        : r.Sensor.StartsWith("GPU", StringComparison.OrdinalIgnoreCase) ? HardwareKind.Gpu
+        : r.Sensor.StartsWith("GPU", StringComparison.OrdinalIgnoreCase)
+            || r.Sensor.StartsWith("dGPU", StringComparison.OrdinalIgnoreCase)
+            || r.Sensor.StartsWith("iGPU", StringComparison.OrdinalIgnoreCase) ? HardwareKind.Gpu
         : HardwareKind.Other;
 
     static string Label(HwInfoReading r) => r.Type == HwInfoReadingType.Fan && r.UserLabel.Length > 0 ? r.UserLabel : r.Label;

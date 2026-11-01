@@ -59,8 +59,9 @@
                                        Visibility="Collapsed"
                                        x:Name="ReadOnlyNote" />
                             <Button ToolTip="{x:Static res:Strings.FoldLayerTip}" x:Name="Fold" DockPanel.Dock="Left" Width="16" Padding="0" Background="{StaticResource Clear}"
-                                    BorderBrush="{StaticResource Clear}" Focusable="False" Click="OnFoldClick" Visibility="Hidden"
-                                    FontSize="9" Foreground="{StaticResource TextMuted}" Content="▼" />
+                                    BorderBrush="{StaticResource Clear}" Focusable="False" Click="OnFoldClick" Visibility="Hidden">
+                                <Path x:Name="FoldArrow" Style="{StaticResource ChevronArrow}" />
+                            </Button>
                             <TextBlock DockPanel.Dock="Left" Text="{Binding Glyph}" FontFamily="Segoe UI Symbol" Width="18"
                                        TextAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}" />
                             <Grid Margin="4,0,0,0" VerticalAlignment="Center">
@@ -96,8 +97,10 @@
                     <DataTrigger Binding="{Binding IsGroup}" Value="True">
                         <Setter TargetName="Fold" Property="Visibility" Value="Visible" />
                     </DataTrigger>
-                    <DataTrigger Binding="{Binding IsExpanded}" Value="False">
-                        <Setter TargetName="Fold" Property="Content" Value="▶" />
+                    <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                        <Setter TargetName="FoldArrow" Property="RenderTransform">
+                            <Setter.Value><RotateTransform Angle="90" /></Setter.Value>
+                        </Setter>
                     </DataTrigger>
                     <DataTrigger Binding="{Binding IsEditable}" Value="False">
                         <Setter TargetName="ReadOnlyNote" Property="Visibility" Value="Visible" />

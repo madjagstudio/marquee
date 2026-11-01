@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Resources;
 using Marquee.Core.Themes.Schema;
 using Marquee.Editor.Model.Tests.TestSupport;
 
@@ -5,6 +7,15 @@ namespace Marquee.Editor.Model.Tests;
 
 public class PlainLabelsTests
 {
+    [Fact]
+    public void Missing_resource_falls_back_to_key_and_other_labels_remain_available()
+    {
+        var text = typeof(PlainLabels).GetMethod("Text", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        Assert.Equal("MissingLabel", text.Invoke(null, ["MissingLabel"]));
+        Assert.Equal("Widget opacity", PlainLabels.For("text", "style.opacity")!.Label);
+        Assert.NotNull(PlainLabels.For("text", "text"));
+    }
+
     [Fact]
     public void Every_numeric_key_has_an_authored_slider_range_inside_its_schema_range()
     {
@@ -142,7 +153,8 @@ public class PlainLabelsTests
     [Theory]
     [InlineData("gauge", "source", "What it shows")]
     [InlineData("gauge", "style.stroke", "Border")]
-    [InlineData("layer.fill", "opacity", "Transparency")]
+    [InlineData("layer.fill", "opacity", "Widget opacity")]
+    [InlineData("text", "style.opacity", "Widget opacity")]
     [InlineData("value", "style.blend", "Blend with what's behind")]
     [InlineData("shape", "rotate", "Rotation")]
     [InlineData("bar", "smooth", "Smooth movement")]
@@ -185,7 +197,16 @@ public class PlainLabelsTests
         Assert.Null(PlainLabels.For("graph", "series[-1].source"));
     }
 
-    [Fact]
-    public void Transparency_explains_the_opaque_percentage() =>
-        Assert.Contains("0–100% opaque", PlainLabels.For("text", "style.opacity")!.Tooltip);
+    [Theory]
+    [InlineData("layer.fill", "opacity")]
+    [InlineData("text", "style.opacity")]
+    public void Widget_opacity_explains_the_opaque_percentage(string owner, string path)
+    {
+        var label = PlainLabels.For(owner, path)!;
+        var resources = new ResourceManager("Marquee.Editor.Model.Resources.Strings", typeof(PlainLabels).Assembly);
+        Assert.Equal(resources.GetString("WidgetOpacity", CultureInfo.CurrentUICulture), label.Label);
+        Assert.Equal(resources.GetString("WidgetOpacityTip", CultureInfo.CurrentUICulture), label.Tooltip);
+        Assert.Contains("0% hides it", label.Tooltip);
+        Assert.Contains("100% is fully opaque", label.Tooltip);
+    }
 }

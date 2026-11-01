@@ -1,4 +1,5 @@
 using Marquee.App.Tests.TestSupport;
+using Marquee.App.Resources;
 using Marquee.Core.Devices;
 using Marquee.Core.Logging;
 using Marquee.Host;
@@ -130,7 +131,7 @@ public sealed class TrayModelTests : IDisposable
 
         Assert.Equal([
             MenuKeys.Status, MenuKeys.Separator, MenuKeys.Themes, MenuKeys.Orientation, MenuKeys.Separator,
-            MenuKeys.Preview, MenuKeys.EditTheme, MenuKeys.NewTheme, MenuKeys.ThemesFolder, MenuKeys.Logs, MenuKeys.Settings, MenuKeys.Separator,
+            MenuKeys.Preview, MenuKeys.EditTheme, MenuKeys.NewTheme, MenuKeys.ImportTheme, MenuKeys.ThemesFolder, MenuKeys.Logs, MenuKeys.Settings, MenuKeys.Separator,
             MenuKeys.AlwaysTakeOver, MenuKeys.Pause, MenuKeys.Separator, MenuKeys.CheckForUpdates, MenuKeys.About, MenuKeys.Quit,
         ], keys);
     }
@@ -146,7 +147,7 @@ public sealed class TrayModelTests : IDisposable
 
         Assert.Equal([
             MenuKeys.Status, MenuKeys.Separator, MenuKeys.Themes, MenuKeys.Orientation, MenuKeys.Separator,
-            MenuKeys.Preview, MenuKeys.EditTheme, MenuKeys.NewTheme, MenuKeys.ThemesFolder, MenuKeys.Logs, MenuKeys.Settings, MenuKeys.Separator,
+            MenuKeys.Preview, MenuKeys.EditTheme, MenuKeys.NewTheme, MenuKeys.ImportTheme, MenuKeys.ThemesFolder, MenuKeys.Logs, MenuKeys.Settings, MenuKeys.Separator,
             MenuKeys.TakeOver, MenuKeys.AlwaysTakeOver, MenuKeys.Pause, MenuKeys.Separator, MenuKeys.InstallUpdate, MenuKeys.About,
             MenuKeys.Quit,
         ], keys);
@@ -473,6 +474,87 @@ public sealed class TrayModelTests : IDisposable
     [Fact]
     public void The_installed_editor_is_looked_for_beside_the_tray() =>
         Assert.Equal(Path.Combine(AppContext.BaseDirectory, "MarqueeEditor.exe"), _paths.EditorExe);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Import_theme_launches_only_the_editor_through_the_shell_with_or_without_a_current_theme(bool hasSettings)
+    {
+        var editor = _dir.Write("MarqueeEditor.exe", "");
+        if (hasSettings)
+        {
+            _engine.Showing(Theme("installed", "current"));
+            File.WriteAllText(_paths.ConfigFile, "# keep\ntheme: current\nfps: 20\n");
+        }
+        var settings = _engine.Settings;
+        var files = Directory.GetFiles(_dir.Path, "*", SearchOption.AllDirectories).Order().ToArray();
+        var contents = files.Select(File.ReadAllBytes).ToArray();
+        using var model = new TrayModel(_engine, _paths with { EditorExe = editor }, _shell, _host, _worker,
+            _updates.Updates, NullLog.Instance);
+
+        var item = Item(model.BuildMenu(), MenuKeys.ImportTheme);
+        Assert.True(item.Enabled);
+        Assert.Equal("Import theme…", item.Text);
+        Assert.NotNull(item.Command);
+        item.Command();
+        await _worker.Run(() => { }).WaitAsync(Wait.Timeout);
+
+        Assert.Equal((editor, "--import"), Assert.Single(_shell.Commands));
+        Assert.Empty(_shell.Opened);
+        Assert.Empty(_host.Balloons);
+        Assert.Empty(_engine.Calls);
+        Assert.Same(settings, _engine.Settings);
+        Assert.False(Directory.Exists(_paths.UserThemes));
+        Assert.Equal(files, Directory.GetFiles(_dir.Path, "*", SearchOption.AllDirectories).Order());
+        for (var i = 0; i < files.Length; i++) Assert.Equal(contents[i], File.ReadAllBytes(files[i]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Import_launch_failures_use_the_existing_balloon_and_log(bool shellFails)
+    {
+        var editor = shellFails ? _dir.Write("MarqueeEditor.exe", "") : _dir.File("MarqueeEditor.exe");
+        var reason = shellFails ? Strings.NoDesktopShell : Strings.EditorMissing(editor);
+        if (shellFails) _shell.OpenError = new InvalidOperationException(reason);
+        var log = new ListLog();
+        using var model = new TrayModel(_engine, _paths with { EditorExe = editor }, _shell, _host, _worker,
+            _updates.Updates, log);
+
+        Item(model.BuildMenu(), MenuKeys.ImportTheme).Command!();
+        await _worker.Run(() => { }).WaitAsync(Wait.Timeout);
+
+        Assert.Equal((Strings.CommandFailedTitle, reason, true), Assert.Single(_host.Balloons));
+        Assert.Contains(Strings.CommandFailed(reason), Assert.Single(log.Entries));
+        Assert.Empty(_shell.Commands);
+        Assert.Empty(_shell.Opened);
+        Assert.Empty(_engine.Calls);
+        Assert.False(File.Exists(_paths.ConfigFile));
+        Assert.False(Directory.Exists(_paths.UserThemes));
+    }
+
+    [Fact]
+    public void Reopening_the_menu_lists_an_imported_theme_once_without_switching_the_current_theme()
+    {
+        var current = Theme("installed", "current");
+        _engine.Showing(current);
+        File.WriteAllText(_paths.ConfigFile, "theme: current\nfps: 20\n");
+        var config = File.ReadAllBytes(_paths.ConfigFile);
+        var settings = _engine.Settings;
+        var before = Model.BuildMenu();
+        Assert.Equal("current", Assert.Single(Item(before, MenuKeys.Themes).Children).Text);
+
+        // The unelevated editor publishes a complete folder between tray menu opens.
+        _dir.Write(Path.Combine("user", "Imported neon", "layout.yaml"), "canvas: { orientation: landscape }\n");
+        var after = Item(Model.BuildMenu(), MenuKeys.Themes).Children;
+
+        Assert.False(Assert.Single(after, item => item.Text == "Imported neon").Checked);
+        Assert.Equal("current", Assert.Single(after, item => item.Checked).Text);
+        Assert.Same(settings, _engine.Settings);
+        Assert.Equal(current, _engine.Settings!.ThemeFolder);
+        Assert.Empty(_engine.Calls);
+        Assert.Equal(config, File.ReadAllBytes(_paths.ConfigFile));
+    }
 
     [Fact]
     public void Preview_and_about_go_to_the_window_side()

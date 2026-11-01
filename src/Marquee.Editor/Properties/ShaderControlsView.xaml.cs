@@ -173,7 +173,7 @@ public partial class ShaderControlsView : UserControl
         row.Children.Add(slider); Rows.Children.Add(row);
         _refresh.Add(() => { var number = read(); slider.Value = number; value.Text = (number * displayScale).ToString("0.##", CultureInfo.CurrentCulture) + unit; });
     }
-    Popup PopupFor(UIElement target, UIElement child) => new()
+    Popup PopupFor(UIElement target, UIElement child) => new ColorPickerPopup()
     {
         PlacementTarget = target, Placement = PlacementMode.Bottom, StaysOpen = false,
         Child = new Border { Background = (Brush)FindResource("Panel"), Padding = new Thickness(8), Child = child },

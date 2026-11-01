@@ -3,9 +3,6 @@ using SkiaSharp;
 
 namespace Marquee.Editor.Canvas;
 
-/// The canvas's zoom: fit to the window, 100% or 200%.
-public enum ZoomMode { Fit, Actual, Double }
-
 /// How the canvas view maps theme pixels to its own coordinates and back: one scale for zoom and DPI together, so a
 /// position is never rounded on the way, at any zoom on any screen.
 /// - Zoom is screen pixels per theme pixel: at 1 (100%) each theme pixel is one pixel of the screen.
@@ -13,8 +10,10 @@ public enum ZoomMode { Fit, Actual, Double }
 /// - The view's coordinates are WPF units from the canvas's top-left corner: theme pixels times Scale.
 public readonly record struct CanvasTransform(double Zoom, double DpiScale)
 {
-    /// The smallest zoom Fit goes to, for a window made tiny.
+    /// The zoom limits shared by Fit and numeric zoom.
     public const double MinZoom = 0.05;
+    public const double MaxZoom = 8;
+    public const double ZoomStep = 1.2;
 
     public static CanvasTransform Identity { get; } = new(1, 1);
 
@@ -30,13 +29,30 @@ public readonly record struct CanvasTransform(double Zoom, double DpiScale)
     /// The canvas's size in the view.
     public Size ViewSize(SKSizeI canvas) => new(canvas.Width * Scale, canvas.Height * Scale);
 
-    /// The zoom `mode` means for a canvas of `canvas` theme pixels in a viewport of `viewport` WPF units on a screen
-    /// of `dpiScale`: Fit makes the whole canvas fit, as large as it can.
-    public static double ZoomFor(ZoomMode mode, Size viewport, SKSizeI canvas, double dpiScale) => mode switch
+    /// Bounds a finite numeric zoom; invalid numbers never become view state.
+    public static double ClampZoom(double zoom)
     {
-        ZoomMode.Actual => 1,
-        ZoomMode.Double => 2,
-        _ when canvas.Width <= 0 || canvas.Height <= 0 || viewport.Width <= 0 || viewport.Height <= 0 => 1,
-        _ => Math.Max(MinZoom, Math.Min(viewport.Width * dpiScale / canvas.Width, viewport.Height * dpiScale / canvas.Height)),
-    };
+        if (!double.IsFinite(zoom)) throw new ArgumentOutOfRangeException(nameof(zoom));
+        return Math.Clamp(zoom, MinZoom, MaxZoom);
+    }
+
+    /// Multiplies zoom by ZoomStep for each step, without overflowing at extreme finite step counts.
+    public static double StepZoom(double zoom, double steps)
+    {
+        zoom = ClampZoom(zoom);
+        if (!double.IsFinite(steps)) throw new ArgumentOutOfRangeException(nameof(steps));
+        var exponent = Math.Clamp(Math.Log(zoom) + steps * Math.Log(ZoomStep),
+            Math.Log(MinZoom), Math.Log(MaxZoom));
+        return Math.Clamp(Math.Exp(exponent), MinZoom, MaxZoom);
+    }
+
+    /// Null means Fit: as large as the canvas can fit in a viewport measured in WPF units.
+    /// A numeric zoom stays fixed in screen pixels per theme pixel, independent of viewport and DPI.
+    public static double ZoomFor(double? zoom, Size viewport, SKSizeI canvas, double dpiScale)
+    {
+        if (zoom is { } explicitZoom) return ClampZoom(explicitZoom);
+        if (canvas.Width <= 0 || canvas.Height <= 0 || viewport.Width <= 0 || viewport.Height <= 0) return 1;
+        return ClampZoom(Math.Min(viewport.Width * dpiScale / canvas.Width,
+            viewport.Height * dpiScale / canvas.Height));
+    }
 }

@@ -7,6 +7,21 @@ using System.Resources;
 /// and the providers are still English-only.
 internal static class Strings
 {
+    public static string ThemeExportSucceeded(string path) => Format(nameof(ThemeExportSucceeded), path);
+    public static string ThemeImportSucceeded(string path) => Format(nameof(ThemeImportSucceeded), path);
+    public static string ThemeRetainedBackup(string path) => Format(nameof(ThemeRetainedBackup), path);
+    public static string ThemeFailureDetail(string message, string detail) => Format(nameof(ThemeFailureDetail), message, detail);
+    public static string ThemeInvalidName => Get(nameof(ThemeInvalidName));
+    public static string ThemeExportExists => Get(nameof(ThemeExportExists));
+    public static string ThemeImportExists => Get(nameof(ThemeImportExists));
+    public static string ThemeExportInUse => Get(nameof(ThemeExportInUse));
+    public static string ThemeImportInUse => Get(nameof(ThemeImportInUse));
+    public static string ThemeImportRunning => Get(nameof(ThemeImportRunning));
+    public static string ThemeUnsafePath => Get(nameof(ThemeUnsafePath));
+    public static string ThemeElevated => Get(nameof(ThemeElevated));
+    public static string ThemeInvalid => Get(nameof(ThemeInvalid));
+    public static string ThemeRecoveryRequired => Get(nameof(ThemeRecoveryRequired));
+    public static string ThemeIo => Get(nameof(ThemeIo));
     /// Settable so tests can put a pseudo-translation in front of the real resources.
     internal static ResourceManager ResourceManager { get; set; } = new("Marquee.Cli.Resources.Strings", typeof(Strings).Assembly);
 

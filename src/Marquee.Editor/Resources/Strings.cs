@@ -9,6 +9,77 @@ namespace Marquee.Editor.Resources;
 /// properties ({x:Static}).
 public static class Strings
 {
+    public static string StartImport => Get(nameof(StartImport));
+    public static string StartImportTip => Get(nameof(StartImportTip));
+    public static string ImportBusy => Get(nameof(ImportBusy));
+    public static string ThemeImportTitle => Get(nameof(ThemeImportTitle));
+    public static string ThemeImportConflict(string name) => Format(nameof(ThemeImportConflict), name);
+    public static string ThemeImportChooseName => Get(nameof(ThemeImportChooseName));
+    public static string ThemeImportNameLabel => Get(nameof(ThemeImportNameLabel));
+    public static string ThemeImportNameTip => Get(nameof(ThemeImportNameTip));
+    public static string ThemeImportNameExists => Get(nameof(ThemeImportNameExists));
+    public static string ThemeImportRename => Get(nameof(ThemeImportRename));
+    public static string ThemeImportRenameTip => Get(nameof(ThemeImportRenameTip));
+    public static string ThemeImportReplace => Get(nameof(ThemeImportReplace));
+    public static string ThemeImportReplaceTip => Get(nameof(ThemeImportReplaceTip));
+    public static string ThemeImportCancel => Get(nameof(ThemeImportCancel));
+    public static string ThemeImportNameBlocked => Get(nameof(ThemeImportNameBlocked));
+    public static string ThemeSharingImportRunning => Get(nameof(ThemeSharingImportRunning));
+    public static string ThemeImportRetainedBackup(string path) => Format(nameof(ThemeImportRetainedBackup), path);
+    public static string ExportThemeMenu => Get(nameof(ExportThemeMenu));
+    public static string ExportThemeTip => Get(nameof(ExportThemeTip));
+    public static string ThemeExportSaveTitle => Get(nameof(ThemeExportSaveTitle));
+    public static string ThemeZipFiles => Get(nameof(ThemeZipFiles));
+    public static string ThemeExportProgress => Get(nameof(ThemeExportProgress));
+    public static string ThemeExportSucceeded(string path) => Format(nameof(ThemeExportSucceeded), path);
+    public static string ThemeExportFailed => Get(nameof(ThemeExportFailed));
+    public static string ThemeSharingInvalidName => Get(nameof(ThemeSharingInvalidName));
+    public static string ThemeSharingAlreadyExists => Get(nameof(ThemeSharingAlreadyExists));
+    public static string ThemeSharingInUse => Get(nameof(ThemeSharingInUse));
+    public static string ThemeSharingUnsafePath => Get(nameof(ThemeSharingUnsafePath));
+    public static string ThemeSharingElevated => Get(nameof(ThemeSharingElevated));
+    public static string ThemeSharingInvalidTheme => Get(nameof(ThemeSharingInvalidTheme));
+    public static string ThemeSharingIo => Get(nameof(ThemeSharingIo));
+    public static string ThemeSharingRecoveryRequired => Get(nameof(ThemeSharingRecoveryRequired));
+    public static string ThemeSharingWithDetail(string message, string detail) => Format(nameof(ThemeSharingWithDetail), message, detail);
+    public static string ThemeReportTitle => Get(nameof(ThemeReportTitle));
+    public static string ThemeReportSummary(string theme, int errors, int warnings) => Format(nameof(ThemeReportSummary), theme, errors, warnings);
+    public static string ThemeReportSeverity => Get(nameof(ThemeReportSeverity));
+    public static string ThemeReportFile => Get(nameof(ThemeReportFile));
+    public static string ThemeReportLine => Get(nameof(ThemeReportLine));
+    public static string ThemeReportMessage => Get(nameof(ThemeReportMessage));
+    public static string ThemeReportError => Get(nameof(ThemeReportError));
+    public static string ThemeReportWarning => Get(nameof(ThemeReportWarning));
+    public static string ThemeReportClose => Get(nameof(ThemeReportClose));
+    public static string ThemeReportCloseTip => Get(nameof(ThemeReportCloseTip));
+    public static string ChipZeroDecimals => Get(nameof(ChipZeroDecimals));
+    public static string ChipOneDecimal => Get(nameof(ChipOneDecimal));
+    public static string ChipTwoDecimals => Get(nameof(ChipTwoDecimals));
+    public static string ChipThreeDecimals => Get(nameof(ChipThreeDecimals));
+    public static string ChipScaleTip => Get(nameof(ChipScaleTip));
+    public static string ChipAmbiguousScaleHelp => Get(nameof(ChipAmbiguousScaleHelp));
+    public static string ChipCustomScaleHelp => Get(nameof(ChipCustomScaleHelp));
+    public static string DisplayDecimals => Get(nameof(DisplayDecimals));
+    public static string DisplayDecimalsTip => Get(nameof(DisplayDecimalsTip));
+    public static string DisplayDefaultDecimals => Get(nameof(DisplayDefaultDecimals));
+    public static string DisplaySuffix => Get(nameof(DisplaySuffix));
+    public static string DisplaySuffixTip => Get(nameof(DisplaySuffixTip));
+    public static string DisplayScaleLabel => Get(nameof(DisplayScaleLabel));
+    public static string DisplayScaleNone => Get(nameof(DisplayScaleNone));
+    public static string DisplayScaleThousand => Get(nameof(DisplayScaleThousand));
+    public static string DisplayScaleTip => Get(nameof(DisplayScaleTip));
+    public static string ApplyNumberSettings => Get(nameof(ApplyNumberSettings));
+    public static string ApplyNumberSettingsTip => Get(nameof(ApplyNumberSettingsTip));
+    public static string UseNumberSettings => Get(nameof(UseNumberSettings));
+    public static string CustomDisplayFormat => Get(nameof(CustomDisplayFormat));
+    public static string CustomDisplayFormatHelp => Get(nameof(CustomDisplayFormatHelp));
+    public static string NumericDisplaySelectionHint => Get(nameof(NumericDisplaySelectionHint));
+    public static string RawNumberFormat => Get(nameof(RawNumberFormat));
+    public static string Transparent => Get(nameof(Transparent));
+
+    public static string ColorOpacitySummary(string hex, string percent) =>
+        Format(nameof(ColorOpacitySummary), hex, percent);
+
     public static string ShaderConstantRequired => Get(nameof(ShaderConstantRequired));
     public static string ModuleUnavailable => Get(nameof(ModuleUnavailable));
     public static string PercentUnit => Get(nameof(PercentUnit));
@@ -589,6 +660,10 @@ public static class Strings
     public static string HueTip => Get(nameof(HueTip));
 
     public static string AlphaTip => Get(nameof(AlphaTip));
+
+    public static string Opacity => Get(nameof(Opacity));
+
+    public static string OpacityTip => Get(nameof(OpacityTip));
 
     public static string HexTip => Get(nameof(HexTip));
 

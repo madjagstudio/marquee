@@ -24,8 +24,8 @@
     <comment>The window's title. {0} is the open theme's folder name.</comment>
   </data>
   <data name="Usage" xml:space="preserve">
-    <value>The editor opens one theme at a time. Start it as: MarqueeEditor [theme or folder]</value>
-    <comment>Shown when the editor is started with more than one argument. "MarqueeEditor" stays as it is.</comment>
+    <value>The editor opens one theme at a time. Start it as: MarqueeEditor [theme or folder], MarqueeEditor --new, or MarqueeEditor --import</value>
+    <comment>Shown for unknown switches or extra arguments. Command names and switches stay as they are.</comment>
   </data>
   <data name="RefuseElevated" xml:space="preserve">
     <value>The theme editor doesn't run as administrator, so the theme files it saves stay yours.
@@ -664,6 +664,14 @@ Close it anyway? Your changes are kept, and offered the next time you open this 
     <value>Choose the base hue of this colour.</value>
     <comment>The colour picker's hue strip.</comment>
   </data>
+  <data name="Opacity" xml:space="preserve">
+    <value>Opacity</value>
+    <comment>Label for the colour picker's opacity percentage field.</comment>
+  </data>
+  <data name="OpacityTip" xml:space="preserve">
+    <value>Colour opacity, 0–100%. 0 is transparent; 100 is fully opaque.</value>
+    <comment>Tooltip for the colour picker's opacity percentage field; explains its range and endpoints.</comment>
+  </data>
   <data name="AlphaTip" xml:space="preserve">
     <value>Set how transparent this colour is.</value>
     <comment>The colour picker's alpha strip.</comment>
@@ -1054,4 +1062,173 @@ Close it anyway? Your changes are kept, and offered the next time you open this 
   <data name="PercentUnit" xml:space="preserve"><value>%</value></data>
   <data name="ShaderConstantRequired" xml:space="preserve"><value>This control needs a constant. Choose a sensor with Reacts to instead.</value></data>
   <data name="ModuleUnavailable" xml:space="preserve"><value>This module cannot be loaded. Right-click to rename or delete it.</value></data>
+  <data name="ExportThemeMenu" xml:space="preserve">
+    <value>Export theme…</value>
+  </data>
+  <data name="ExportThemeTip" xml:space="preserve">
+    <value>Export the current layout and the files it uses as a ZIP.</value>
+  </data>
+  <data name="ThemeExportSaveTitle" xml:space="preserve">
+    <value>Export theme</value>
+  </data>
+  <data name="ThemeZipFiles" xml:space="preserve">
+    <value>Theme ZIP archives</value>
+  </data>
+  <data name="ThemeExportProgress" xml:space="preserve">
+    <value>Exporting theme…</value>
+  </data>
+  <data name="ThemeExportSucceeded" xml:space="preserve">
+    <value>Theme exported to {0}.</value>
+    <comment>{0} is the exported ZIP's path.</comment>
+  </data>
+  <data name="ThemeExportFailed" xml:space="preserve">
+    <value>The theme could not be exported.</value>
+  </data>
+  <data name="ThemeSharingInvalidName" xml:space="preserve">
+    <value>Choose a valid theme name.</value>
+  </data>
+  <data name="ThemeSharingAlreadyExists" xml:space="preserve">
+    <value>That destination already exists. Choose another name or confirm replacement.</value>
+  </data>
+  <data name="ThemeSharingInUse" xml:space="preserve">
+    <value>The theme or destination is in use. Close it and try again.</value>
+  </data>
+  <data name="ThemeSharingUnsafePath" xml:space="preserve">
+    <value>This path cannot be used safely for sharing a theme.</value>
+  </data>
+  <data name="ThemeSharingElevated" xml:space="preserve">
+    <value>Close the elevated editor and open it normally to share themes.</value>
+  </data>
+  <data name="ThemeSharingInvalidTheme" xml:space="preserve">
+    <value>The theme has validation errors. Review the problems before sharing it.</value>
+  </data>
+  <data name="ThemeSharingIo" xml:space="preserve">
+    <value>The theme could not be read or written.</value>
+  </data>
+  <data name="ThemeSharingRecoveryRequired" xml:space="preserve">
+    <value>The original theme could not be restored. Its backup is kept at the location below.</value>
+  </data>
+  <data name="ThemeSharingWithDetail" xml:space="preserve">
+    <value>{0}
+
+{1}</value>
+    <comment>{0} is the message; {1} is the detail.</comment>
+  </data>
+  <data name="ThemeReportTitle" xml:space="preserve">
+    <value>Theme validation</value>
+  </data>
+  <data name="ThemeReportSummary" xml:space="preserve">
+    <value>{0} — Errors: {1}; warnings: {2}.</value>
+    <comment>{0} is the theme name; {1} is the error count; {2} is the warning count.</comment>
+  </data>
+  <data name="ThemeReportSeverity" xml:space="preserve">
+    <value>Severity</value>
+  </data>
+  <data name="ThemeReportFile" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="ThemeReportLine" xml:space="preserve">
+    <value>Line</value>
+  </data>
+  <data name="ThemeReportMessage" xml:space="preserve">
+    <value>Message</value>
+  </data>
+  <data name="ThemeReportError" xml:space="preserve">
+    <value>Error</value>
+  </data>
+  <data name="ThemeReportWarning" xml:space="preserve">
+    <value>Warning</value>
+  </data>
+  <data name="ThemeReportClose" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="ThemeReportCloseTip" xml:space="preserve">
+    <value>Close the validation report.</value>
+  </data>
+  <data name="StartImport" xml:space="preserve">
+    <value>Import theme…</value>
+  </data>
+  <data name="StartImportTip" xml:space="preserve">
+    <value>Install a theme from a ZIP and open it in the editor.</value>
+  </data>
+  <data name="ImportBusy" xml:space="preserve">
+    <value>Validating and importing theme…</value>
+  </data>
+  <data name="ThemeImportTitle" xml:space="preserve">
+    <value>Import theme</value>
+  </data>
+  <data name="ThemeImportConflict" xml:space="preserve">
+    <value>“{0}” already exists. Rename the imported theme, or replace the existing theme. Replace removes all of the old theme’s files.</value>
+    <comment>{0} is the existing theme name.</comment>
+  </data>
+  <data name="ThemeImportChooseName" xml:space="preserve">
+    <value>Choose a name for the imported theme.</value>
+  </data>
+  <data name="ThemeImportNameLabel" xml:space="preserve">
+    <value>_Theme name</value>
+  </data>
+  <data name="ThemeImportNameTip" xml:space="preserve">
+    <value>Use 1–64 characters, without slashes or characters Windows doesn't allow in file names. Names cannot start or end with a dot or use a reserved device name.</value>
+  </data>
+  <data name="ThemeImportNameExists" xml:space="preserve">
+    <value>That name is already taken. Choose another name.</value>
+  </data>
+  <data name="ThemeImportRename" xml:space="preserve">
+    <value>_Rename</value>
+  </data>
+  <data name="ThemeImportRenameTip" xml:space="preserve">
+    <value>Install the imported theme under the new name.</value>
+  </data>
+  <data name="ThemeImportReplace" xml:space="preserve">
+    <value>_Replace</value>
+  </data>
+  <data name="ThemeImportReplaceTip" xml:space="preserve">
+    <value>Replace the selected theme and all its files with the imported theme.</value>
+  </data>
+  <data name="ThemeImportCancel" xml:space="preserve">
+    <value>_Cancel</value>
+  </data>
+  <data name="ThemeSharingImportRunning" xml:space="preserve">
+    <value>Marquee is importing or recovering themes. Try again in a moment.</value>
+  </data>
+  <data name="ThemeImportNameBlocked" xml:space="preserve">
+    <value>The last import with this name didn't finish. Choose another name, or cancel and import again.</value>
+  </data>
+  <data name="ThemeImportRetainedBackup" xml:space="preserve">
+    <value>The theme was imported. The old theme’s backup could not be fully removed and is preserved here:
+
+{0}</value>
+    <comment>{0} is the retained backup's full path.</comment>
+  </data>
+  <data name="ChipZeroDecimals" xml:space="preserve"><value>0 decimals</value></data>
+  <data name="ChipOneDecimal" xml:space="preserve"><value>1 decimal</value></data>
+  <data name="ChipTwoDecimals" xml:space="preserve"><value>2 decimals</value></data>
+  <data name="ChipThreeDecimals" xml:space="preserve"><value>3 decimals</value></data>
+  <data name="ChipScaleTip" xml:space="preserve"><value>Scale this value. Edit the unit text beside the chip yourself.</value></data>
+  <data name="ChipCustomScaleHelp" xml:space="preserve"><value>Choose decimals first to enable scaling for this value's custom format.</value></data>
+  <data name="DisplayDecimals" xml:space="preserve"><value>Decimals</value></data>
+  <data name="DisplayDecimalsTip" xml:space="preserve"><value>Choose zero to three decimal places. Default keeps up to two places.</value></data>
+  <data name="DisplayDefaultDecimals" xml:space="preserve"><value>Default (up to 2)</value></data>
+  <data name="DisplaySuffix" xml:space="preserve"><value>Unit suffix</value></data>
+  <data name="DisplaySuffixTip" xml:space="preserve"><value>Enter the unit to show after the number, such as GHz. Leave empty for no suffix.</value></data>
+  <data name="DisplayScaleLabel" xml:space="preserve"><value>Scale</value></data>
+  <data name="DisplayScaleNone" xml:space="preserve"><value>None</value></data>
+  <data name="DisplayScaleThousand" xml:space="preserve"><value>÷1000: MHz→GHz, W→kW, MB→GB</value></data>
+  <data name="DisplayScaleTip" xml:space="preserve"><value>Divide the displayed value by 1000 and enter the matching unit suffix yourself.</value></data>
+  <data name="ApplyNumberSettings" xml:space="preserve"><value>Apply</value></data>
+  <data name="ApplyNumberSettingsTip" xml:space="preserve"><value>Apply these units and decimals as one format change.</value></data>
+  <data name="UseNumberSettings" xml:space="preserve"><value>Use these number settings</value></data>
+  <data name="CustomDisplayFormat" xml:space="preserve"><value>Custom format</value></data>
+  <data name="CustomDisplayFormatHelp" xml:space="preserve"><value>Applying these number settings replaces the custom format below.</value></data>
+  <data name="NumericDisplaySelectionHint" xml:space="preserve"><value>Select one value to use unit controls.</value></data>
+  <data name="RawNumberFormat" xml:space="preserve"><value>Raw format</value></data>
+  <data name="ChipAmbiguousScaleHelp" xml:space="preserve"><value>The expression or format may already contain a division. Edit it directly to avoid scaling twice.</value></data>
+  <data name="ColorOpacitySummary" xml:space="preserve">
+    <value>{0} · {1}%</value>
+    <comment>Properties colour summary: {0} is the RGB hex colour (for example #FF0000); {1} is the whole-number opacity percentage (for example 50).</comment>
+  </data>
+  <data name="Transparent" xml:space="preserve">
+    <value>Transparent</value>
+    <comment>Properties summary for the named transparent colour, which is fully see-through.</comment>
+  </data>
 </root>

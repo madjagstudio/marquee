@@ -51,9 +51,14 @@ sealed class FakeHost : ITrayHost
 /// Explorer, recording what it was asked to open.
 sealed class FakeShell : IShell
 {
+    public Exception? OpenError { get; set; }
     public ConcurrentQueue<string> Opened { get; } = new();
 
     public void Open(string path) => Opened.Enqueue(path);
     public ConcurrentQueue<(string Path, string Arguments)> Commands { get; } = new();
-    public void Open(string path, string arguments) => Commands.Enqueue((path, arguments));
+    public void Open(string path, string arguments)
+    {
+        if (OpenError is { } error) throw error;
+        Commands.Enqueue((path, arguments));
+    }
 }

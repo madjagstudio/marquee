@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using Marquee.Core.Themes;
+using Marquee.Core.Themes.Validation;
 using Marquee.Editor.Dialogs;
 using Marquee.Editor.Model;
 using Marquee.Editor.Properties;
@@ -13,6 +14,40 @@ namespace Marquee.Editor.Session;
 /// the clean-up as windows of their own (NameDialog, CleanUpDialog).
 public sealed class MessageBoxDialogs : IEditorDialogs
 {
+    public string? PickThemeImportFile()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = Strings.ThemeImportTitle,
+            Filter = $"{Strings.ThemeZipFiles} (*.zip)|*.zip",
+            DefaultExt = ".zip",
+            CheckFileExists = true,
+        };
+        return ShowDialog(dialog) ? dialog.FileName : null;
+    }
+
+    public ThemeImportChoice? AskThemeImportName(string suggestedName, bool nameExists, Func<string, string?> nameProblem)
+    {
+        var dialog = new ThemeImportConflictDialog(suggestedName, nameExists, nameProblem) { Owner = Owner() };
+        return dialog.ShowDialog() == true ? dialog.Choice : null;
+    }
+
+    public string? PickThemeExportFile(string suggestedFileName)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = Strings.ThemeExportSaveTitle,
+            DefaultExt = ".zip",
+            AddExtension = true,
+            Filter = $"{Strings.ThemeZipFiles} (*.zip)|*.zip",
+            FileName = suggestedFileName,
+            OverwritePrompt = true,
+        };
+        return ShowDialog(dialog) ? dialog.FileName : null;
+    }
+
+    public void ShowThemeReport(ThemeReport report) => new ThemeReportDialog(report) { Owner = Owner() }.ShowDialog();
+
     public string? PickOpenFolder()
     {
         var dialog = new OpenFolderDialog { Title = Strings.OpenYourTheme };

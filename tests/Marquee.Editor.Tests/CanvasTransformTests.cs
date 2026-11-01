@@ -33,6 +33,12 @@ public class CanvasTransformTests
     [InlineData(1, 1.75)]
     [InlineData(2, 1.5)]
     [InlineData(0.37, 1.5)]
+    [InlineData(0.05, 1)]
+    [InlineData(0.05, 1.5)]
+    [InlineData(0.05, 2)]
+    [InlineData(8, 1)]
+    [InlineData(8, 1.5)]
+    [InlineData(8, 2)]
     public void A_point_between_pixels_goes_there_and_back_without_rounding(double zoom, double dpiScale)
     {
         var transform = new CanvasTransform(zoom, dpiScale);
@@ -50,7 +56,7 @@ public class CanvasTransformTests
     [InlineData(2, 960, 240)]
     public void At_100_percent_each_theme_pixel_is_one_screen_pixel(double dpiScale, double width, double height)
     {
-        var transform = new CanvasTransform(CanvasTransform.ZoomFor(ZoomMode.Actual, new Size(100, 100), new SKSizeI(1920, 480), dpiScale), dpiScale);
+        var transform = new CanvasTransform(CanvasTransform.ZoomFor(1, new Size(100, 100), new SKSizeI(1920, 480), dpiScale), dpiScale);
 
         Assert.Equal(new Size(width, height), transform.ViewSize(new SKSizeI(1920, 480)));
     }
@@ -63,7 +69,7 @@ public class CanvasTransformTests
     public void Fit_makes_the_whole_canvas_fit_as_large_as_it_can(int canvasWidth, int canvasHeight, double width, double height,
         double dpiScale, double zoom)
     {
-        var fit = CanvasTransform.ZoomFor(ZoomMode.Fit, new Size(width, height), new SKSizeI(canvasWidth, canvasHeight), dpiScale);
+        var fit = CanvasTransform.ZoomFor(null, new Size(width, height), new SKSizeI(canvasWidth, canvasHeight), dpiScale);
 
         Assert.Equal(zoom, fit, 9);
     }
@@ -71,8 +77,59 @@ public class CanvasTransformTests
     [Fact]
     public void Fit_never_goes_to_nothing()
     {
-        Assert.Equal(CanvasTransform.MinZoom, CanvasTransform.ZoomFor(ZoomMode.Fit, new Size(1, 1), new SKSizeI(1920, 480), 1));
-        Assert.Equal(1, CanvasTransform.ZoomFor(ZoomMode.Fit, new Size(0, 0), new SKSizeI(1920, 480), 1));
-        Assert.Equal(2, CanvasTransform.ZoomFor(ZoomMode.Double, new Size(0, 0), new SKSizeI(1920, 480), 1));
+        Assert.Equal(CanvasTransform.MinZoom, CanvasTransform.ZoomFor(null, new Size(1, 1), new SKSizeI(1920, 480), 1));
+        Assert.Equal(1, CanvasTransform.ZoomFor(null, new Size(0, 0), new SKSizeI(1920, 480), 1));
+        Assert.Equal(1, CanvasTransform.ZoomFor(null, new Size(100, 100), SKSizeI.Empty, 2));
+        Assert.Equal(2, CanvasTransform.ZoomFor(2, new Size(0, 0), new SKSizeI(1920, 480), 1));
+    }
+
+    [Theory]
+    [InlineData(0.37)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(8)]
+    public void Numeric_zoom_is_independent_of_viewport_and_dpi(double zoom)
+        => Assert.Equal(zoom, CanvasTransform.ZoomFor(zoom, new Size(100, 100), new SKSizeI(1920, 480), 2));
+
+    [Theory]
+    [InlineData(-100, 0.05)]
+    [InlineData(0, 0.05)]
+    [InlineData(0.001, 0.05)]
+    [InlineData(20, 8)]
+    public void Finite_zoom_is_clamped(double zoom, double expected)
+        => Assert.Equal(expected, CanvasTransform.ClampZoom(zoom));
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void Non_finite_numeric_inputs_are_rejected(double number)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => CanvasTransform.ClampZoom(number));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CanvasTransform.ZoomFor(number, new Size(), SKSizeI.Empty, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CanvasTransform.StepZoom(number, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CanvasTransform.StepZoom(1, number));
+    }
+
+    [Theory]
+    [InlineData(1, 1, 1.2)]
+    [InlineData(1.2, -1, 1)]
+    [InlineData(7, 1, 8)]
+    [InlineData(0.05, -1, 0.05)]
+    [InlineData(1, double.MaxValue, 8)]
+    [InlineData(1, double.MinValue, 0.05)]
+    public void Zoom_steps_are_multiplicative_and_bounded(double zoom, double steps, double expected)
+        => Assert.Equal(expected, CanvasTransform.StepZoom(zoom, steps), 9);
+
+    [Fact]
+    public void Steps_are_reversible_away_from_the_limits()
+        => Assert.Equal(0.37, CanvasTransform.StepZoom(CanvasTransform.StepZoom(0.37, 2.5), -2.5), 9);
+
+    [Fact]
+    public void Fit_and_numeric_zoom_share_the_limits()
+    {
+        Assert.Equal(8, CanvasTransform.ZoomFor(null, new Size(10000, 10000), new SKSizeI(10, 10), 1));
+        Assert.Equal(0.05, CanvasTransform.ZoomFor(0.001, new Size(100, 100), new SKSizeI(1920, 480), 1));
+        Assert.Equal(0.37, CanvasTransform.ZoomFor(0.37, new Size(100, 100), new SKSizeI(1920, 480), 2));
     }
 }

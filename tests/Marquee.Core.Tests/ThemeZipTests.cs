@@ -16,6 +16,128 @@ public class ThemeZipTests : IDisposable
 
     public void Dispose() => _folder.Dispose();
 
+    // Both ZIP validation APIs must return the same report.
+    static ThemeReport Validate(string path, ThemeLimits? limits = null)
+    {
+        var validator = Validator(limits);
+        var report = validator.Validate(path);
+        using var prepared = validator.OpenZip(path);
+        Assert.Equal(report.Name, prepared.Report.Name);
+        Assert.Equal(report.Canvas, prepared.Report.Canvas);
+        Assert.Equal(Lines(report), Lines(prepared.Report));
+        if (report.Errors > 0) Assert.Null(prepared.Folder);
+        else Assert.True(Directory.Exists(prepared.Folder));
+        return report;
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("neon/")]
+    [InlineData("neon\\")]
+    public void Open_zip_retains_only_a_validated_theme_until_disposed(string prefix)
+    {
+        var path = ZipNamed("download.zip", (prefix + "layout.yaml", Layout));
+        var validator = Validator();
+        string folder;
+        using (var prepared = validator.OpenZip(path))
+        {
+            Assert.Equal(0, prepared.Report.Errors);
+            Assert.Equal(prefix.Length == 0 ? "download" : "neon", prepared.Report.Name);
+            folder = Assert.IsType<string>(prepared.Folder);
+            Assert.Equal(Layout, File.ReadAllText(Path.Combine(folder, "layout.yaml")));
+            Assert.Equal(Lines(validator.Validate(path)), Lines(prepared.Report));
+
+            // Installation must use the validated bytes even if the source archive changes afterwards.
+            File.Delete(path);
+            Zips.Write(path, ("layout.yaml", "not the validated layout"));
+            Assert.Equal(Layout, File.ReadAllText(Path.Combine(folder, "layout.yaml")));
+            prepared.Dispose();
+            Assert.False(Directory.Exists(folder));
+        }
+        Assert.False(Directory.Exists(folder));
+        if (prefix.Length > 0) Assert.False(Directory.Exists(Path.GetDirectoryName(folder)));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("bad\0path.zip")]
+    public void An_invalid_path_is_a_report(string path)
+    {
+        Assert.Equal([":0: error: This is not a valid path."], Lines(Validate(path)));
+    }
+
+    [Fact]
+    public void A_non_zip_input_is_a_report()
+    {
+        var path = _folder.File("theme.txt");
+        File.WriteAllText(path, Layout);
+        Assert.Equal([":0: error: This is neither a theme folder nor a .zip of one."], Lines(Validate(path)));
+    }
+
+    [Theory]
+    [InlineData("theme")]
+    [InlineData("theme.zip")]
+    public void A_folder_import_reports_that_a_zip_file_is_required(string name)
+    {
+        var path = _folder.File(name);
+        Directory.CreateDirectory(path);
+        File.WriteAllText(Path.Combine(path, "layout.yaml"), Layout);
+        using var directory = Validator().OpenZip(path);
+        Assert.Equal([":0: error: Import needs a .zip file; this is a folder."], Lines(directory.Report));
+        Assert.Null(directory.Folder);
+    }
+
+    [Fact]
+    public void An_inaccessible_zip_is_a_report()
+    {
+        var path = Zip(("layout.yaml", Layout));
+        using var locked = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Assert.StartsWith("The zip file could not be read:", Assert.Single(Validate(path).Issues).Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_damaged_entry_is_refused(bool truncate)
+    {
+        var path = Zip(("layout.yaml", Layout));
+        var bytes = File.ReadAllBytes(path);
+        var central = -1;
+        for (var i = 0; i <= bytes.Length - 4; i++)
+            if (BitConverter.ToUInt32(bytes, i) == 0x02014b50) { central = i; break; }
+        Assert.True(central > 0);
+        if (truncate)
+        {
+            // Shorten the compressed stream without removing its directory, exercising partial extraction cleanup.
+            var length = BitConverter.ToUInt32(bytes, central + 20) - 4;
+            BitConverter.TryWriteBytes(bytes.AsSpan(18), length);
+            BitConverter.TryWriteBytes(bytes.AsSpan(central + 20), length);
+        }
+        else
+        {
+            bytes[14] ^= 1; // local CRC
+            bytes[central + 16] ^= 1; // central CRC
+        }
+        File.WriteAllBytes(path, bytes);
+        Assert.True(Validate(path).Errors > 0);
+    }
+
+    [Theory]
+    [InlineData("layout.yaml")]
+    [InlineData("LAYOUT.yaml")]
+    public void Duplicate_files_are_refused(string duplicate)
+    {
+        Assert.True(Validate(Zip(("layout.yaml", Layout), (duplicate, Layout))).Errors > 0);
+    }
+
+    [Fact]
+    public void A_file_over_the_per_file_limit_is_not_installable()
+    {
+        var path = Zip(("layout.yaml", Layout), ("big.bin", Zips.Noise(2048)));
+        Assert.Equal(["big.bin:0: error: The file is 1 MB, over the 1 MB limit for a file in a theme."],
+            Lines(Validate(path, ThemeLimits.Default with { MaxFileBytes = 1024 })));
+    }
+
     string Zip(params (string Name, object? Contents)[] entries) => ZipNamed("theme.zip", entries);
 
     string ZipNamed(string name, params (string Name, object? Contents)[] entries)
@@ -122,6 +244,14 @@ public class ThemeZipTests : IDisposable
     [InlineData("what?.txt")]
     [InlineData("images/nul.png")]
     [InlineData("CON")]
+    [InlineData("CONIN$.png")]
+    [InlineData("CONOUT$")]
+    [InlineData("COM\u00b9.png")]
+    [InlineData("COM\u00b2.png")]
+    [InlineData("COM\u00b3.png")]
+    [InlineData("LPT\u00b9.png")]
+    [InlineData("LPT\u00b2.png")]
+    [InlineData("LPT\u00b3.png")]
     [InlineData("trailing./x.txt")]
     public void An_entry_windows_cannot_name_is_refused(string name)
     {

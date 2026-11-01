@@ -79,6 +79,7 @@ public sealed class GradientEditorViewModel : ObservableObject
         set
         {
             var index = Math.Clamp(value, 0, _gradient.Colors.Count - 1);
+            if (index != _selected) SelectionChanging?.Invoke(this, EventArgs.Empty);
             if (Set(ref _selected, index))
             {
                 Raise(nameof(Stops));
@@ -86,6 +87,9 @@ public sealed class GradientEditorViewModel : ObservableObject
             }
         }
     }
+
+    /// Raised before a stop selection or structural edit changes the colour picker's target.
+    public event EventHandler? SelectionChanging;
 
     public string SelectedColor => _gradient.Colors[_selected];
 
@@ -164,6 +168,7 @@ public sealed class GradientEditorViewModel : ObservableObject
     /// at that point, so the gradient looks the same until it is recoloured.
     public void AddStopAt(double position)
     {
+        SelectionChanging?.Invoke(this, EventArgs.Empty);
         var at = Math.Round(Math.Clamp(position, 0, 1), 3);
         var stops = _gradient.EffectiveStops;
         var index = 0;
@@ -179,6 +184,7 @@ public sealed class GradientEditorViewModel : ObservableObject
     public bool RemoveSelected()
     {
         if (!CanRemove) return false;
+        SelectionChanging?.Invoke(this, EventArgs.Empty);
         return Write(_gradient.RemoveColor(_selected), merge: false);
     }
 

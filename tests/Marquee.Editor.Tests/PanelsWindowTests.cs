@@ -83,6 +83,34 @@ public class PanelsWindowTests
     });
 
     [Fact]
+    public void A_groups_fold_button_shows_the_editors_chevron_turning_down_when_open() => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        var window = Show(environment, environment.AddTheme("mine"));
+        try
+        {
+            var layers = (LayersView)Panel(window, "LayersPanel");
+            window.Model.IsLayersOpen = true;
+            Sta.Pump();
+            System.Windows.Shapes.Path Arrow() => Assert.IsType<System.Windows.Shapes.Path>(
+                Descendants(layers).OfType<Button>().Single(button => button.Name == "Fold" && button.IsVisible).Content);
+            static double Angle(UIElement element) => element.RenderTransform is RotateTransform rotate ? rotate.Angle : 0;
+
+            var group = window.Model.Layers.Widgets[0];
+            Assert.Equal("Group", group.Name);
+            Assert.False(group.IsExpanded);
+            Assert.Same(layers.FindResource("ChevronArrow"), Arrow().Style);
+            Assert.Equal(0, Angle(Arrow()));
+            Assert.DoesNotContain(Descendants(layers).OfType<TextBlock>(), text => text.Text is "▶" or "▼");
+
+            window.Model.Layers.ToggleExpanded(group);
+            Sta.Pump();
+            Assert.Equal(90, Angle(Arrow()));
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void Each_panel_has_its_view_bound_to_its_model() => Sta.Run(() =>
     {
         using var environment = new TestEnvironment();

@@ -126,6 +126,7 @@ sealed partial class TrayModel : IDisposable
             new(MenuKeys.Preview, Strings.MenuOpenPreview) { Enabled = hasEngine, Command = _host.OpenPreview },
             new(MenuKeys.EditTheme, Strings.MenuEditTheme) { Command = () => _ = EditTheme() },
             new(MenuKeys.NewTheme, Strings.MenuNewTheme) { Command = () => _ = NewTheme() },
+            new(MenuKeys.ImportTheme, Strings.MenuImportTheme) { Command = () => _ = ImportTheme() },
             new(MenuKeys.ThemesFolder, Strings.MenuOpenThemesFolder) { Command = () => _ = OpenThemesFolder() },
             new(MenuKeys.Logs, Strings.MenuOpenLogs) { Command = () => _ = OpenLogs() },
             new(MenuKeys.Settings, Strings.MenuEditSettings) { Command = () => _ = EditSettings() },
@@ -196,6 +197,13 @@ sealed partial class TrayModel : IDisposable
     {
         if (!File.Exists(_paths.EditorExe)) throw new InvalidOperationException(Strings.EditorMissing(_paths.EditorExe));
         _shell.Open(_paths.EditorExe, "--new");
+    });
+
+    /// The unelevated editor owns the ZIP picker and installation; the tray only asks the desktop shell to launch it.
+    public Task ImportTheme() => Run(() =>
+    {
+        if (!File.Exists(_paths.EditorExe)) throw new InvalidOperationException(Strings.EditorMissing(_paths.EditorExe));
+        _shell.Open(_paths.EditorExe, "--import");
     });
 
     /// Cancels an update download, stops the engine (which lets go of the screen and saves the Claude limits), then

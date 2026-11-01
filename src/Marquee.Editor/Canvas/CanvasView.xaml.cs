@@ -93,10 +93,61 @@ public partial class CanvasView : UserControl
         _model.SetViewport(room, VisualTreeHelper.GetDpi(this).DpiScaleX);
     }
 
-    /// Whole screen pixels per theme pixel stay sharp, for placing by eye at 100% and 200%; below that, smooth.
-    void UpdateScaling() =>
+    /// Nearest-neighbour only within 0.000001 of a positive whole device-pixel scale (1x, 2x, 3x, ...); smooth otherwise.
+    void UpdateScaling()
+    {
+        var zoom = _model?.Transform.Zoom ?? 0;
+        var whole = Math.Round(zoom);
         RenderOptions.SetBitmapScalingMode(FrameImage,
-            _model?.Transform.Zoom >= 1 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
+            whole >= 1 && Math.Abs(zoom - whole) <= 0.000001
+                ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
+    }
+
+    void OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (HandleWheel(e.Delta, Keyboard.Modifiers, e.GetPosition(Scroller))) e.Handled = true;
+    }
+
+    internal bool HandleWheel(int delta, ModifierKeys modifiers, Point viewportPoint)
+    {
+        if (delta == 0) return false;
+        if ((modifiers & ModifierKeys.Control) != 0)
+        {
+            if (_model?.Session is null) return false;
+            ZoomAt(delta / 120d, viewportPoint);
+            return true;
+        }
+        if ((modifiers & ModifierKeys.Shift) == 0) return false;
+        var lines = SystemParameters.WheelScrollLines;
+        var distance = lines < 0 ? Scroller.ViewportWidth : lines * 16d;
+        Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset - delta / 120d * distance);
+        return true;
+    }
+
+    internal void ZoomAt(double steps, Point viewportPoint)
+    {
+        if (_model?.Session is null || steps == 0) return;
+        Scroller.UpdateLayout();
+        var old = _model.Transform;
+        // Measure relative to Surface to include its centered placement and gutter, retaining double precision.
+        var local = Scroller.TranslatePoint(viewportPoint, Surface);
+        var theme = new Point(local.X / old.Scale, local.Y / old.Scale);
+        _model.Zoom = CanvasTransform.StepZoom(old.Zoom, steps);
+        Scroller.UpdateLayout();
+        var scale = _model.Transform.Scale;
+        var actual = Surface.TranslatePoint(new Point(theme.X * scale, theme.Y * scale), Scroller);
+        Scroller.ScrollToHorizontalOffset(Math.Clamp(Scroller.HorizontalOffset + actual.X - viewportPoint.X,
+            0, Scroller.ScrollableWidth));
+        Scroller.ScrollToVerticalOffset(Math.Clamp(Scroller.VerticalOffset + actual.Y - viewportPoint.Y,
+            0, Scroller.ScrollableHeight));
+        Scroller.UpdateLayout();
+    }
+
+    internal void ZoomBy(double steps)
+    {
+        Scroller.UpdateLayout();
+        ZoomAt(steps, new Point(Scroller.ViewportWidth / 2, Scroller.ViewportHeight / 2));
+    }
 
     void OnMouseDown(object sender, MouseButtonEventArgs e)
     {

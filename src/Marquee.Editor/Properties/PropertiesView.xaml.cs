@@ -23,7 +23,30 @@ public partial class PropertiesView : UserControl
     /// The slider being dragged, whose moves are merged until it is let go.
     Slider? _sliding;
 
-    public PropertiesView() => InitializeComponent();
+    PropertiesViewModel? _model;
+
+    public PropertiesView()
+    {
+        InitializeComponent();
+        Loaded += (_, _) => Bind();
+        Unloaded += (_, _) => Unbind();
+        DataContextChanged += (_, _) => { if (IsLoaded) Bind(); };
+    }
+
+    void Unbind()
+    {
+        if (_model is not null) _model.TargetChanging -= OnTargetChanging;
+        _model = null;
+    }
+
+    void Bind()
+    {
+        Unbind();
+        _model = DataContext as PropertiesViewModel;
+        if (_model is not null) _model.TargetChanging += OnTargetChanging;
+    }
+
+    void OnTargetChanging(object? sender, EventArgs e) => ColorPicker.ApplyPendingEditsWithin(this);
 
     static PropertyRowViewModel? RowOf(object sender) => (sender as FrameworkElement)?.DataContext as PropertyRowViewModel;
 

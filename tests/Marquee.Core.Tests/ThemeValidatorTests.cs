@@ -30,6 +30,90 @@ public class ThemeValidatorTests
         (_, _) => new DecodeCost(TimeSpan.FromMilliseconds(milliseconds), TimeSpan.FromMilliseconds(33));
 
     [Fact]
+    public void The_validator_exposes_the_limits_it_uses()
+    {
+        Assert.Same(ThemeLimits.Default, ThemeValidator.Default.Limits);
+        Assert.Same(OneMegabyte, Validator(OneMegabyte).Limits);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("canvas: [")]
+    [InlineData(Canvas + "background:\n  - image: missing.png\n  - fill: nope\n")]
+    public void Invalid_zipped_layouts_and_assets_match_folder_validation(string layout)
+    {
+        using var theme = new TempTheme(layout);
+        using var temp = new TempFolder();
+        var path = temp.File("theme.zip");
+        Zips.Write(path, ("neon/layout.yaml", layout));
+        var validator = Validator();
+        using var prepared = validator.OpenZip(path);
+
+        Assert.True(prepared.Report.Errors > 0);
+        Assert.Null(prepared.Folder);
+        Assert.Equal("neon", prepared.Report.Name);
+        Assert.Equal(Lines(validator.Validate(theme.Folder)), Lines(prepared.Report));
+        Assert.Equal(Lines(validator.Validate(path)), Lines(prepared.Report));
+    }
+
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(30, 0)]
+    public void Open_zip_uses_the_shader_probe_and_fps_override(int? fps, int errors)
+    {
+        const string layout = "canvas: { orientation: landscape, fps: 60 }\nbackground:\n  - shader: s.sksl\n";
+        using var theme = new TempTheme(layout);
+        theme.AddFile("s.sksl", Encoding.UTF8.GetBytes(Cheap));
+        using var temp = new TempFolder();
+        var path = temp.File("theme.zip");
+        Zips.Write(path, ("layout.yaml", layout), ("s.sksl", Cheap));
+        var validator = Validator(shaders: ShaderCosts(20));
+        using var prepared = validator.OpenZip(path, fps);
+
+        Assert.Equal(errors, prepared.Report.Errors);
+        Assert.Equal(errors == 0, prepared.Folder is not null);
+        Assert.Equal(Lines(validator.Validate(theme.Folder, fps)), Lines(prepared.Report));
+        Assert.Equal(Lines(validator.Validate(path, fps)), Lines(prepared.Report));
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(45, 1)]
+    public void Open_zip_uses_the_video_probe(double milliseconds, int errors)
+    {
+        const string layout = Canvas + "background:\n  - video: rain.gif\n";
+        var gif = Gif();
+        using var theme = new TempTheme(layout);
+        theme.AddFile("rain.gif", gif);
+        using var temp = new TempFolder();
+        var path = temp.File("theme.zip");
+        Zips.Write(path, ("layout.yaml", layout), ("rain.gif", gif));
+        var validator = Validator(videos: VideoCosts(milliseconds));
+        using var prepared = validator.OpenZip(path);
+
+        Assert.Equal(errors, prepared.Report.Errors);
+        Assert.Equal(errors == 0, prepared.Folder is not null);
+        Assert.Equal(Lines(validator.Validate(theme.Folder)), Lines(prepared.Report));
+        Assert.Equal(Lines(validator.Validate(path)), Lines(prepared.Report));
+    }
+
+    [Fact]
+    public void Warnings_do_not_prevent_retaining_a_validated_theme()
+    {
+        const string layout = Canvas + "background:\n  - shader: s.sksl\n    uniforms: { glow: 1 }\n";
+        using var temp = new TempFolder();
+        var path = temp.File("theme.zip");
+        Zips.Write(path, ("layout.yaml", layout), ("s.sksl", Cheap));
+        var validator = Validator();
+        using var prepared = validator.OpenZip(path);
+
+        Assert.Equal(0, prepared.Report.Errors);
+        Assert.Equal(1, prepared.Report.Warnings);
+        Assert.True(File.Exists(Path.Combine(Assert.IsType<string>(prepared.Folder), "s.sksl")));
+        Assert.Equal(Lines(validator.Validate(path)), Lines(prepared.Report));
+    }
+
+    [Fact]
     public void A_clean_theme_has_no_issues_and_reports_its_canvas()
     {
         using var folder = new TempTheme("canvas: { orientation: portrait, fps: 20 }\nbackground:\n  - fill: \"#203040\"\n");

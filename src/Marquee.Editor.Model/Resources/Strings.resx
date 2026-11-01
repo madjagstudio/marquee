@@ -47,4 +47,12 @@
   <data name="ModuleNameTaken" xml:space="preserve"><value>There is already a module with that name. Choose another.</value></data>
   <data name="ModuleUnsafePath" xml:space="preserve"><value>The module cannot use a file outside its folder or through a link.</value></data>
   <data name="ModuleWidgetRequired" xml:space="preserve"><value>Select a widget or group to save as a module.</value></data>
+  <data name="WidgetOpacity" xml:space="preserve">
+    <value>Widget opacity</value>
+    <comment>Properties label for the opacity of the entire widget or background layer.</comment>
+  </data>
+  <data name="WidgetOpacityTip" xml:space="preserve">
+    <value>Sets the opacity of the whole widget or layer, including its colours and contents. 0% hides it; 100% is fully opaque.</value>
+    <comment>Properties tooltip explaining whole-widget or layer opacity and the 0% and 100% endpoints.</comment>
+  </data>
 </root>

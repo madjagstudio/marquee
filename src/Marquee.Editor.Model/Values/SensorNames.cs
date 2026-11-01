@@ -76,8 +76,14 @@ public static class SensorNames
         }
         Add("gpu.fan", "GPU fan speed", SensorCategory.Gpu, "RPM");
         Add("gpu.vram_used", "GPU memory used", SensorCategory.Gpu, "bytes");
+        Add("gpu.vram_used_pct", "GPU memory used (%)", SensorCategory.Gpu, "%");
+        Add("gpu.vram_free", "GPU memory free", SensorCategory.Gpu, "bytes");
+        Add("gpu.vram_total", "GPU memory total", SensorCategory.Gpu, "bytes");
+        Add("gpu.hotspot", "GPU hotspot temperature", SensorCategory.Gpu, "°C");
         Add("ram.used", "Memory used", SensorCategory.Memory, "bytes");
         Add("ram.used_pct", "Memory used (%)", SensorCategory.Memory, "%");
+        Add("ram.available", "Memory available", SensorCategory.Memory, "bytes");
+        Add("ram.total", "Memory total", SensorCategory.Memory, "bytes");
         Add("fps", "Frames per second", SensorCategory.Gaming, "fps");
         Add("fps.1pct_low", "FPS: 1% low", SensorCategory.Gaming, "fps");
         Add("frametime", "Frame time", SensorCategory.Gaming, "ms");

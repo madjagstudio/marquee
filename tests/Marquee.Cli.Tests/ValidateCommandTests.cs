@@ -158,6 +158,20 @@ public class ValidateCommandTests
     }
 
     [Fact]
+    public void Shared_report_output_preserves_line_numbers_escaping_and_invariant_dimensions()
+    {
+        using var culture = new CultureScope("de-DE");
+        using var theme = new TempTheme("canvas: { orientation: landscape }\n\"\\e[2K\\u202Ebad\": 1\n");
+        var report = Free.Validate(theme.Folder);
+        var (_, lines) = Run(Free, theme.Folder);
+        Assert.Equal(ThemeReportOutput.Line(Assert.Single(report.Issues), theme.Folder), lines[0]);
+        Assert.Contains("layout.yaml:2: error:", lines[0]);
+        Assert.Contains("\\u001B[2K\\u202Ebad", lines[0]);
+        Assert.Equal(ThemeReportOutput.Summary(report), lines[1]);
+        Assert.Contains("landscape, 1920×480", lines[1]);
+    }
+
+    [Fact]
     public void Control_characters_in_a_zips_entry_names_are_printed_as_codes()
     {
         using var folder = new TempTheme("canvas: { orientation: landscape }\n");

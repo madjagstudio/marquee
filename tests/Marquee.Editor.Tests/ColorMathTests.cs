@@ -8,6 +8,20 @@ namespace Marquee.Editor.Tests;
 public class ColorMathTests
 {
     [Theory]
+    [InlineData(0x00, 0)]
+    [InlineData(0x40, 25)]
+    [InlineData(0x7F, 50)]
+    [InlineData(0x80, 50)]
+    [InlineData(0xFE, 100)]
+    [InlineData(0xFF, 100)]
+    public void Stored_alpha_displays_as_the_nearest_whole_percent(byte alpha, int expected) =>
+        Assert.Equal(expected, ColorText.OpacityPercent(Color.FromArgb(alpha, 255, 0, 0)));
+
+    [Fact]
+    public void Half_opacity_rounds_up_to_alpha_byte_80() =>
+        Assert.Equal("#FF000080", ColorText.Format(new Hsva(0, 1, 1, 0.5).ToColor()));
+
+    [Theory]
     [InlineData("#FF0000", 0, 1, 1)]
     [InlineData("#00FF00", 120, 1, 1)]
     [InlineData("#0000FF", 240, 1, 1)]

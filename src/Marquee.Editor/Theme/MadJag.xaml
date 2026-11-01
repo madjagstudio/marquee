@@ -500,13 +500,50 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <!-- The editor's one expand arrow. It points right; an open section's template turns it 90 degrees to point down.
+         It is a shape, not text, so a screen reader reads only the header, and clicks pass through to the button. -->
+    <Style x:Key="ChevronArrow" TargetType="Path">
+        <Setter Property="Data" Value="M0,0 L4,4 L0,8" />
+        <Setter Property="Stroke" Value="{DynamicResource TextMuted}" />
+        <Setter Property="StrokeThickness" Value="1" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+    <!-- An Expander's header: the chevron, then the header. It keeps the button look, so it still turns red when open. -->
+    <ControlTemplate x:Key="ExpanderHeaderTemplate" TargetType="ToggleButton">
+        <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="2" Padding="{TemplateBinding Padding}">
+            <DockPanel>
+                <Path x:Name="Arrow" DockPanel.Dock="Left" Style="{StaticResource ChevronArrow}" Margin="2,0,8,0" />
+                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" />
+            </DockPanel>
+        </Border>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Arrow" Property="RenderTransform">
+                    <Setter.Value><RotateTransform Angle="90" /></Setter.Value>
+                </Setter>
+            </Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource RedDeep}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource RedDeep}" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource Red}" />
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
     <Style x:Key="ExpandToggle" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
                     <Border Background="{DynamicResource Clear}" Padding="5">
-                        <Path x:Name="Arrow" Data="M0,0 L4,4 L0,8" Stroke="{DynamicResource TextMuted}" StrokeThickness="1"
-                              VerticalAlignment="Center" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5" />
+                        <Path x:Name="Arrow" Style="{StaticResource ChevronArrow}" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
@@ -559,6 +596,7 @@
                 <ControlTemplate TargetType="Expander">
                     <DockPanel Background="{TemplateBinding Background}">
                         <ToggleButton x:Name="Header" ToolTip="{TemplateBinding ToolTip}" DockPanel.Dock="Top" HorizontalContentAlignment="Left"
+                                      Template="{StaticResource ExpanderHeaderTemplate}"
                                       Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}"
                                       FontFamily="{DynamicResource HeadFont}" FontWeight="SemiBold"
                                       IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" />

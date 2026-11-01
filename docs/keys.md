@@ -23,21 +23,43 @@ through LibreHardwareMonitor.
 | `cpu.power` | CPU package power | W | LibreHardwareMonitor or HWiNFO | Requires a matching package-power sensor. |
 | `cpu.voltage` | CPU core voltage | V | LibreHardwareMonitor or HWiNFO | Prefers the CPU's core reading, then motherboard Vcore, then average requested voltage (VID). LibreHardwareMonitor needs elevation. |
 | `gpu.temp` | GPU core temperature | °C | LibreHardwareMonitor or HWiNFO | GPU Core or GPU Temperature. |
+| `gpu.hotspot` | Hottest point on the GPU | °C | LibreHardwareMonitor or HWiNFO | GPU Hot Spot or GPU Hot Spot Temperature, from the preferred GPU. Missing when the GPU doesn't report one. |
 | `gpu.load` | GPU usage | % | LibreHardwareMonitor or HWiNFO | Prefers GPU Core, GPU Core Load, GPU Utilization, then D3D 3D. |
-| `gpu.clock` | GPU core clock | MHz | LibreHardwareMonitor or HWiNFO | GPU Core or GPU Clock. |
-| `gpu.power` | GPU package power | W | LibreHardwareMonitor or HWiNFO | GPU Package or GPU Power. |
+| `gpu.clock` | GPU core clock | MHz | LibreHardwareMonitor or HWiNFO | Prefers GPU Core, GPU Clock, then HWiNFO's AMD GPU Shader Clock. |
+| `gpu.power` | GPU package or board power | W | LibreHardwareMonitor or HWiNFO | Prefers GPU Package, GPU Power, then HWiNFO's AMD Total Board Power (TBP), then Total Graphics Power (TGP). |
 | `gpu.voltage` | GPU core voltage | V | LibreHardwareMonitor or HWiNFO | Uses the preferred GPU with a voltage reading; usually available through the GPU driver without elevation. |
 | `gpu.fan` | GPU fan speed | RPM | LibreHardwareMonitor or HWiNFO | First fan on the preferred GPU with fan readings; also available under its `fan.*` name. |
 | `gpu.vram_used` | Used dedicated GPU memory | bytes | LibreHardwareMonitor or HWiNFO | Converted from the source's memory unit. |
+| `gpu.vram_total` | Dedicated GPU memory size | bytes | LibreHardwareMonitor or HWiNFO | From the preferred GPU. HWiNFO reports no size, so it is used plus available there. |
+| `gpu.vram_free` | Free dedicated GPU memory | bytes | LibreHardwareMonitor or HWiNFO | From the preferred GPU. `{gpu.vram_free\|bytes}` shows it as a size. |
+| `gpu.vram_used_pct` | Dedicated GPU memory used | % | LibreHardwareMonitor or HWiNFO | Used divided by size on the preferred GPU, not the source's memory-controller load. |
 | `ram.used_pct` | Physical memory usage | % | LibreHardwareMonitor or HWiNFO | Excludes virtual memory. |
 | `ram.used` | Used physical memory | bytes | LibreHardwareMonitor or HWiNFO | Converted from the source's memory unit. |
+| `ram.available` | Available physical memory | bytes | LibreHardwareMonitor or HWiNFO | Memory Available or Physical Memory Available. |
+| `ram.total` | Physical memory size | bytes | LibreHardwareMonitor or HWiNFO | Used plus available; missing unless the source reports both. |
 | `fan.*` | Each reported fan's speed | RPM | LibreHardwareMonitor or HWiNFO | Label becomes a lowercase slug: CPU Fan → `fan.cpu_fan`, Fan #1 → `fan.fan_1`. The first reading wins if labels produce the same key. |
 
-For `gpu.voltage` and `gpu.fan`, the preferred GPU is the candidate reporting the
-most dedicated memory (total or used, depending on the source); ties retain source
-order. Other `gpu.*` keys choose the best matching label, then the first matching
-reading. LibreHardwareMonitor orders GPUs by dedicated memory size, but these keys
-are not guaranteed to come from one GPU on every multi-GPU PC.
+For each `gpu.*` key, the preferred GPU is the candidate with a matching reading
+reporting the most dedicated memory (total or used, depending on the source); ties
+retain source order. Its best matching label wins. LibreHardwareMonitor already
+orders GPUs by dedicated memory size. HWiNFO's GPU, dGPU and iGPU sensor names are
+all recognized, so an integrated GPU listed first does not take precedence over a
+card reporting more dedicated memory. Keys can still come from different GPUs if
+only one reports a matching reading.
+
+`gpu.vram_total`, `gpu.vram_free` and `gpu.vram_used_pct` come from one set of the
+GPU's memory figures, never a mix. When HWiNFO supplies only GPU D3D Memory Dedicated,
+`gpu.vram_used` is available but these three keys stay missing: neither size nor
+free memory can be inferred from usage alone. GPU Memory Usage and GPU D3D Memory
+Dynamic are not dedicated-memory capacity figures.
+
+The `bytes` helper shows a byte key as a size. For free video memory out of the total:
+
+```yaml
+text: "{gpu.vram_free|bytes} free of {gpu.vram_total|bytes}"
+```
+
+On a 16 GB card with 3.4 GB in use, this reads "12.6 GB free of 16.0 GB".
 
 ## FPS
 

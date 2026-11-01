@@ -195,7 +195,7 @@
                 </StackPanel>
             </DataTemplate>
 
-            <!-- Colour: a swatch that opens the picker, and the hex. -->
+            <!-- Colour: a swatch that opens the picker, and a read-only colour summary. -->
             <DataTemplate x:Key="ColorRow">
                 <StackPanel Margin="0,2">
                     <DockPanel>
@@ -209,13 +209,19 @@
                                     <Rectangle Fill="{Binding SwatchBrush}" />
                                 </Border>
                             </ToggleButton>
-                            <Popup IsOpen="{Binding IsChecked, ElementName=SwatchButton}" PlacementTarget="{Binding ElementName=SwatchButton}"
+                            <controls:ColorPickerPopup IsOpen="{Binding IsChecked, ElementName=SwatchButton}" PlacementTarget="{Binding ElementName=SwatchButton}"
                                    StaysOpen="False" AllowsTransparency="True">
                                 <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1">
                                     <controls:ColorPicker Color="{Binding Text, Mode=OneWay}" ColorChanging="OnColorChanging"
                                                           ColorCommitted="OnColorCommitted" />
                                 </Border>
-                            </Popup>
+                            </controls:ColorPickerPopup>
+                        </Grid>
+                        <Grid>
+                            <TextBlock Text="{Binding ColorSummary}" ToolTip="{Binding ColorSummary}"
+                                       Margin="6,0,0,0" VerticalAlignment="Center"
+                                       FontFamily="{StaticResource LabelFont}" Foreground="{StaticResource Text}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Style="{StaticResource Hint}" />
                         </Grid>
                     </DockPanel>
                     <TextBlock Style="{StaticResource ErrorText}" />
@@ -236,18 +242,21 @@
                                     <Rectangle Fill="{Binding SwatchBrush}" />
                                 </Border>
                             </ToggleButton>
-                            <Popup IsOpen="{Binding IsChecked, ElementName=SwatchButton}" PlacementTarget="{Binding ElementName=SwatchButton}"
+                            <controls:ColorPickerPopup IsOpen="{Binding IsChecked, ElementName=SwatchButton}" PlacementTarget="{Binding ElementName=SwatchButton}"
                                    StaysOpen="False" AllowsTransparency="True">
                                 <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1">
                                     <controls:ColorPicker Color="{Binding Text, Mode=OneWay}" ColorChanging="OnColorChanging"
                                                           ColorCommitted="OnColorCommitted" />
                                 </Border>
-                            </Popup>
+                            </controls:ColorPickerPopup>
                         </Grid>
                         <ToggleButton DockPanel.Dock="Right" Content="{x:Static res:Strings.Gradient}" Padding="6,0" Margin="4,0,0,0"
                                       IsChecked="{Binding UseGradient}" IsEnabled="{Binding CanUseGradient}"
                                       ToolTip="{x:Static res:Strings.GradientTip}" />
                         <Grid Margin="6,0,0,0">
+                            <TextBlock x:Name="ColorSummary" Text="{Binding ColorSummary}" ToolTip="{Binding ColorSummary}"
+                                       VerticalAlignment="Center" FontFamily="{StaticResource LabelFont}" Foreground="{StaticResource Text}"
+                                       TextTrimming="CharacterEllipsis" />
                             <TextBox x:Name="Hex" Visibility="Collapsed" Style="{StaticResource Box}" FontFamily="{StaticResource LabelFont}"
                                      Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}" KeyDown="OnBoxKeyDown" LostKeyboardFocus="OnBoxLostFocus" />
                             <ToggleButton ToolTip="{x:Static res:Strings.EditGradientTip}" x:Name="EditGradient" Content="{x:Static res:Strings.EditGradient}" Visibility="Collapsed"
@@ -262,6 +271,7 @@
                 <DataTemplate.Triggers>
                     <DataTrigger Binding="{Binding IsGradient}" Value="True">
                         <Setter TargetName="Hex" Property="Visibility" Value="Collapsed" />
+                        <Setter TargetName="ColorSummary" Property="Visibility" Value="Collapsed" />
                         <Setter TargetName="EditGradient" Property="Visibility" Value="Visible" />
                         <Setter TargetName="SwatchButton" Property="IsEnabled" Value="False" />
                     </DataTrigger>
@@ -341,9 +351,59 @@
                 </StackPanel>
             </DataTemplate>
 
+            <DataTemplate x:Key="NumericDisplayRow">
+                <StackPanel Margin="0,2">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Reset}" />
+                        <TextBlock Style="{StaticResource Label}" />
+                    </DockPanel>
+                    <StackPanel Visibility="{Binding IsCustomDisplayFormat, Converter={StaticResource Visible}}">
+                        <TextBlock Text="{x:Static res:Strings.CustomDisplayFormat}" FontWeight="SemiBold" />
+                        <TextBlock Text="{x:Static res:Strings.CustomDisplayFormatHelp}" TextWrapping="Wrap" Foreground="{StaticResource Muted}" />
+                    </StackPanel>
+                    <DockPanel Margin="0,3">
+                        <TextBlock Text="{x:Static res:Strings.DisplayDecimals}" Width="108" VerticalAlignment="Center" />
+                        <ComboBox x:Name="DisplayDecimalsControl" Style="{StaticResource Combo}" IsEnabled="{Binding IsEditable}"
+                                  ItemsSource="{Binding DisplayDecimalChoices}" SelectedValuePath="Decimals" DisplayMemberPath="Label"
+                                  SelectedValue="{Binding SelectedDisplayDecimals}"
+                                  AutomationProperties.Name="{x:Static res:Strings.DisplayDecimals}" ToolTip="{x:Static res:Strings.DisplayDecimalsTip}" />
+                    </DockPanel>
+                    <DockPanel Margin="0,3">
+                        <TextBlock Text="{x:Static res:Strings.DisplaySuffix}" Width="108" VerticalAlignment="Center" />
+                        <TextBox x:Name="DisplaySuffixControl" Text="{Binding DisplaySuffix, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsEditable}"
+                                 AutomationProperties.Name="{x:Static res:Strings.DisplaySuffix}" ToolTip="{x:Static res:Strings.DisplaySuffixTip}" />
+                    </DockPanel>
+                    <TextBlock Text="{x:Static res:Strings.DisplayScaleLabel}" />
+                    <ComboBox x:Name="DisplayScaleControl" Style="{StaticResource Combo}" IsEnabled="{Binding IsEditable}" ItemsSource="{Binding DisplayScaleChoices}"
+                              SelectedValuePath="Scale" DisplayMemberPath="Label" SelectedValue="{Binding SelectedDisplayScale}"
+                              AutomationProperties.Name="{x:Static res:Strings.DisplayScaleLabel}" ToolTip="{x:Static res:Strings.DisplayScaleTip}" />
+                    <Button x:Name="ApplyNumericDisplayControl" Content="{Binding NumericDisplayApplyLabel}" Command="{Binding ApplyNumericDisplayCommand}"
+                            HorizontalAlignment="Left" Margin="0,4" AutomationProperties.Name="{Binding NumericDisplayApplyLabel}" ToolTip="{x:Static res:Strings.ApplyNumberSettingsTip}" />
+                    <TextBlock Text="{x:Static res:Strings.RawNumberFormat}" />
+                    <Grid>
+                        <TextBox x:Name="RawNumericFormatControl" Style="{StaticResource Box}" Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="{x:Static res:Strings.RawNumberFormat}" KeyDown="OnBoxKeyDown" LostKeyboardFocus="OnBoxLostFocus" />
+                        <TextBlock x:Name="RawNumericFormatHint" Style="{StaticResource Hint}" />
+                    </Grid>
+                    <TextBlock x:Name="NumericFormatPreview" Text="{Binding Preview, StringFormat='→ {0}'}" Foreground="{StaticResource TextMuted}" ToolTip="{x:Static res:Strings.PreviewTip}" TextWrapping="Wrap">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Preview}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding Preview}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <TextBlock Style="{StaticResource ErrorText}" Margin="0,1,0,0" />
+                </StackPanel>
+            </DataTemplate>
+
             <!-- Exact syntax stays available under Every setting as written. -->
             <DataTemplate x:Key="RawTemplateRow">
                 <StackPanel Margin="0,2">
+                    <TextBlock Text="{x:Static res:Strings.NumericDisplaySelectionHint}" TextWrapping="Wrap"
+                               Visibility="{Binding ShowNumericDisplaySelectionHint, Converter={StaticResource Visible}}" />
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Style="{StaticResource Reset}" />
                         <TextBlock DockPanel.Dock="Left" Style="{StaticResource Label}" />

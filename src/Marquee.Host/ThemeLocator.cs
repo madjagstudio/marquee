@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Marquee.Core;
+using Marquee.Core.Themes;
 using Marquee.Host.Resources;
 
 namespace Marquee.Host;
@@ -26,6 +27,7 @@ public sealed class ThemeLocator(IReadOnlyList<string> themeFolders, string curr
     /// The theme's folder as a full path, or a message saying where it looked.
     public bool TryLocate(string theme, [NotNullWhen(true)] out string? folder, [NotNullWhen(false)] out string? error)
     {
+        foreach (var root in themeFolders) ThemeImportRecovery.Recover(root);
         if (IsPath(theme))
         {
             folder = FullPath(currentDirectory, theme);

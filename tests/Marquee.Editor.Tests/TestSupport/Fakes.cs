@@ -1,4 +1,5 @@
 using Marquee.Core.Sensors;
+using Marquee.Core.Themes.Validation;
 using Marquee.Editor.Model;
 using Marquee.Editor.Model.Values;
 using Marquee.Editor.Session;
@@ -35,6 +36,39 @@ sealed class NoReadings : ILocalReadings
 /// Dialogs that answer as the test says, and remember what they were asked.
 sealed class FakeDialogs : IEditorDialogs
 {
+    public string? ThemeImportFile { get; set; }
+    public int ThemeImportPickerCalls { get; private set; }
+    public Func<string, bool, Func<string, string?>, ThemeImportChoice?>? ThemeImportNameHandler { get; set; }
+    public List<(string Name, bool Exists)> ImportNameRequests { get; } = [];
+    public string? PickThemeImportFile()
+    {
+        ThemeDialogThreads.Add(Environment.CurrentManagedThreadId);
+        ThemeImportPickerCalls++;
+        return ThemeImportFile;
+    }
+    public ThemeImportChoice? AskThemeImportName(string suggestedName, bool nameExists, Func<string, string?> nameProblem)
+    {
+        ThemeDialogThreads.Add(Environment.CurrentManagedThreadId);
+        ImportNameRequests.Add((suggestedName, nameExists));
+        return ThemeImportNameHandler?.Invoke(suggestedName, nameExists, nameProblem);
+    }
+
+    public string? ThemeExportAnswer { get; set; }
+    public List<string> ExportSuggestions { get; } = [];
+    public List<ThemeReport> ThemeReports { get; } = [];
+    public List<int> ThemeDialogThreads { get; } = [];
+    public string? PickThemeExportFile(string suggestedFileName)
+    {
+        ThemeDialogThreads.Add(Environment.CurrentManagedThreadId);
+        ExportSuggestions.Add(suggestedFileName);
+        return ThemeExportAnswer;
+    }
+    public void ShowThemeReport(ThemeReport report)
+    {
+        ThemeDialogThreads.Add(Environment.CurrentManagedThreadId);
+        ThemeReports.Add(report);
+    }
+
     public string? StyleNameAnswer { get; set; }
     public List<string?> StyleNameChecks { get; } = [];
     public string? AskStyleName(string suggested, Func<string, string?> problem)

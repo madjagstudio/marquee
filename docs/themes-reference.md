@@ -268,8 +268,8 @@ One value as text, laid out as a text widget's is. A missing or stale value show
 | Key | Kind | Values | Default | What it does |
 |---|---|---|---|---|
 | `source` | expression |  | required | The value to show: a sensor key such as cpu.temp, or an expression. |
-| `format` | format |  |  | How to write the value: a .NET format such as "{0:0.0}°C", duration, bytes, or time for Unix seconds as a local time ("time:HH:mm" gives a pattern). Left out, a number shows up to two decimals. |
-| `spans` | list of [Text spans](#text-spans) | 1 to 32 |  | Instead of `format`: runs of text, each in its own style, side by side on one baseline, as a text widget's spans are. {0} in them is the value after `smooth`, and {0:0.0} formats it. A missing or stale value shows a single — in the first span's style. |
+| `format` | format |  |  | How to write the value: a .NET format such as "{0:0.0}°C", duration, bytes, or time for Unix seconds as a local time ("time:HH:mm" gives a pattern). Left out, a number shows up to two decimals. With `source: gpu.clock`, `format: "{0:0,.00} GHz"` shows 2345 MHz as 2.35 GHz. The comma divides only the displayed number by 1000. |
+| `spans` | list of [Text spans](#text-spans) | 1 to 32 |  | Instead of `format`: runs of text, each in its own style, side by side on one baseline, as a text widget's spans are. {0} in them is the value after `smooth`, and {0:0.0} formats it. A `{0:0,.00} GHz` span in a value widget shows 2345 MHz as 2.35 GHz. The comma divides only the displayed number by 1000. A missing or stale value shows a single — in the first span's style. |
 
 Each takes at most one of `format` and `spans`.
 

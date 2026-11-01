@@ -1,10 +1,25 @@
 using Marquee.Core.Expressions;
 using Marquee.Core.Sensors;
+using Marquee.Core.Tests.TestSupport;
 
 namespace Marquee.Core.Tests;
 
 public class FormattingTests
 {
+    [Fact]
+    public void Documented_GHz_examples_scale_the_display_and_preserve_the_source_value()
+    {
+        var snapshot = TestSensors.Of(("gpu.clock", 2345));
+        var value = Assert.IsType<SensorValue>(Expression.Parse("gpu.clock").Evaluate(snapshot));
+
+        Assert.Equal(2345, value.Number);
+        Assert.Equal("2.35 GHz", Formatting.Apply("{0:0,.00} GHz", value));
+        Assert.Equal(new TemplateResult("2.35 GHz", false),
+            Template.Parse("{(gpu.clock) / 1000:0.00} GHz").Render(snapshot));
+        Assert.Equal(new TemplateResult("2.35 GHz", false),
+            Template.Parse("{0:0,.00} GHz", withValue: true).Render(snapshot, value: value));
+    }
+
     [Theory]
     [InlineData(0, "0s")]
     [InlineData(59.9, "59s")]

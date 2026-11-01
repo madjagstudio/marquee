@@ -9,6 +9,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Xml.Linq;
+using Marquee.Core.Themes.Validation;
 using Marquee.Editor.Dialogs;
 using Marquee.Editor.Shell;
 using Marquee.Editor.Tests.TestSupport;
@@ -91,6 +92,9 @@ public class ThemeTests
             () => new NameDialog("Theme", "Name", "mine", _ => null),
             () => new OrientationDialog("portrait"),
             () => new CleanUpDialog("mine", new CleanUpViewModel([])),
+            () => new ThemeReportDialog(new ThemeReport("mine", null,
+                [new ThemeIssue(IssueSeverity.Warning, "layout.yaml", 2, "Test diagnostic.")])),
+            () => new ThemeImportConflictDialog("mine", true, _ => null),
             () => new Start.StartView(new Start.StartViewModel(environment.Environment)),
             () => new Modules.ModuleGalleryView(new Modules.ModuleGalleryViewModel(environment.Root,
                 () => Marquee.Core.Sensors.SensorSnapshot.Of(DateTimeOffset.Now, new Dictionary<string, Marquee.Core.Sensors.SensorEntry>())), _ => { }),

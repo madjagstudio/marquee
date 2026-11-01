@@ -25,7 +25,7 @@ public static class EditorArguments
 
     public static ThemeTarget Resolve(IReadOnlyList<string> args, ThemeLocator locator, string configFile)
     {
-        if (args.Count > 1) return ThemeTarget.Failed(Strings.Usage);
+        if (args.Count > 1 || (args.Count == 1 && args[0].StartsWith("-", StringComparison.Ordinal))) return ThemeTarget.Failed(Strings.Usage);
 
         if (args.Count == 1)
         {

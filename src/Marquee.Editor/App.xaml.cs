@@ -10,12 +10,19 @@ namespace Marquee.Editor;
 /// another editor, which comes forward instead) it exits.
 public partial class App : Application
 {
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         var environment = EditorEnvironment.ForThisUser();
         var ui = SynchronizationContext.Current ?? throw new InvalidOperationException("WPF starts with a UI context.");
         var args = e.Args;
+        if (args is ["--import"])
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var imported = await EditorStartup.ImportAsync(environment);
+            if (imported.Folder is null) { Shutdown(imported.ExitCode); return; }
+            args = [imported.Folder];
+        }
         if (args is ["--new"])
         {
             if (environment.IsElevated()) { environment.Dialogs.ShowError(Marquee.Editor.Resources.Strings.RefuseElevated); Shutdown(1); return; }

@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Marquee.Core\Marquee.Core.csproj" />
+    <ProjectReference Include="..\Marquee.Editor.Model\Marquee.Editor.Model.csproj" />
     <ProjectReference Include="..\Marquee.Host\Marquee.Host.csproj" />
     <ProjectReference Include="..\Marquee.Preview\Marquee.Preview.csproj" />
     <ProjectReference Include="..\Marquee.Providers.Agents\Marquee.Providers.Agents.csproj" />

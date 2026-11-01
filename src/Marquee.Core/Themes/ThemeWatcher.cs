@@ -16,6 +16,8 @@ public sealed class ThemeWatcher : IDisposable
     readonly Timer _timer;
     readonly object _gate = new();
     FileSystemWatcher? _watcher;
+    FileSystemWatcher? _parentWatcher;
+    bool _reattach;
     int _lockedRetries;
     bool _disposed;
 
@@ -23,7 +25,7 @@ public sealed class ThemeWatcher : IDisposable
     public ThemeWatcher(string folder, Action<LoadedTheme> loaded, Action<ThemeException> failed, TimeSpan? debounce = null,
         int? fpsOverride = null)
     {
-        _folder = folder;
+        _folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         _fpsOverride = fpsOverride;
         _loaded = loaded;
         _failed = failed;
@@ -41,6 +43,7 @@ public sealed class ThemeWatcher : IDisposable
             LoadedTheme theme;
             try
             {
+                if (_reattach) AttachFolder();
                 theme = ThemeLoader.Load(_folder, _fpsOverride);
             }
             catch (ThemeException ex)
@@ -105,25 +108,72 @@ public sealed class ThemeWatcher : IDisposable
 
     public void Start()
     {
-        if (_watcher is not null) return;
-        _watcher = new FileSystemWatcher(_folder)
+        lock (_gate)
+        {
+            if (_disposed || _watcher is not null || _parentWatcher is not null) return;
+            // A folder watcher follows the directory object when it moves. Its parent tells us when the path
+            // denotes a different directory, including a replacement published after a gap.
+            if (Path.GetDirectoryName(_folder) is { } parent)
+            {
+                _parentWatcher = new FileSystemWatcher(parent) { NotifyFilter = NotifyFilters.DirectoryName };
+                _parentWatcher.Created += (_, e) => ParentChanged(e.FullPath);
+                _parentWatcher.Deleted += (_, e) => ParentChanged(e.FullPath);
+                _parentWatcher.Renamed += (_, e) => { ParentChanged(e.OldFullPath); ParentChanged(e.FullPath); };
+                _parentWatcher.Error += (_, _) => Reattach();
+                _parentWatcher.EnableRaisingEvents = true;
+            }
+            AttachFolder();
+        }
+    }
+
+    void ParentChanged(string path)
+    {
+        if (path.Equals(_folder, StringComparison.OrdinalIgnoreCase)) Reattach();
+    }
+
+    void Reattach()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _reattach = true;
+            Schedule();
+        }
+    }
+
+    // Called under _gate, before loading so saves after this load cannot fall between watchers.
+    void AttachFolder()
+    {
+        _watcher?.Dispose();
+        _watcher = null;
+        _reattach = true;
+        if (!Directory.Exists(_folder)) return;
+        var watcher = new FileSystemWatcher(_folder)
         {
             IncludeSubdirectories = true,
             NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
         };
-        _watcher.Changed += (_, _) => Schedule();
-        _watcher.Created += (_, _) => Schedule();
-        _watcher.Deleted += (_, _) => Schedule();
-        _watcher.Renamed += (_, _) => Schedule();
-        _watcher.Error += (_, _) => Schedule();
-        _watcher.EnableRaisingEvents = true;
+        watcher.Changed += (_, _) => Schedule();
+        watcher.Created += (_, _) => Schedule();
+        watcher.Deleted += (_, _) => Schedule();
+        watcher.Renamed += (_, _) => Schedule();
+        watcher.Error += (_, _) => Reattach();
+        try { watcher.EnableRaisingEvents = true; }
+        catch { watcher.Dispose(); throw; }
+        _watcher = watcher;
+        _reattach = false;
     }
 
     public void Dispose()
     {
-        _watcher?.Dispose();
-        _timer.Dispose();
-        lock (_gate) _disposed = true;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _watcher?.Dispose();
+            _parentWatcher?.Dispose();
+            _timer.Dispose();
+        }
     }
 
     void ReloadFromTimer()

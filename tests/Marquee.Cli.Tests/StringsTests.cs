@@ -9,6 +9,27 @@ namespace Marquee.Cli.Tests;
 public class StringsTests
 {
     [Fact]
+    public void Sharing_usage_success_and_failure_text_come_from_resources()
+    {
+        using var resources = SwappedResources.Pseudo();
+        using var root = new TempTheme("canvas: { orientation: landscape }\n");
+        var validator = new Marquee.Core.Themes.Validation.ThemeValidator((_, _, _) => TimeSpan.Zero,
+            (_, _) => new(TimeSpan.Zero, TimeSpan.Zero), Marquee.Core.Themes.Validation.ThemeLimits.Default);
+        Assert.Contains("marquee theme export <folder> [out.zip] [--replace]", Strings.Usage);
+        Assert.Contains("marquee theme import <zip> [--name NAME] [--replace]", Strings.Usage);
+        using var console = new ConsoleCapture();
+        var themes = Path.Combine(root.Folder, "themes");
+        Assert.Equal(0, ThemeCommand.Run(["export", ".", "shared.zip"], validator, themes, root.Folder, () => false));
+        Assert.Contains("[!Exported theme to ", console.Out);
+        Assert.Equal(0, ThemeCommand.Run(["import", "shared.zip"], validator, themes, root.Folder, () => false));
+        Assert.Contains("[!Imported theme to ", console.Out);
+        Assert.Equal(1, ThemeCommand.Run(["import", "shared.zip"], validator, themes, root.Folder, () => false));
+        Assert.StartsWith("[![!The theme name already exists.", console.Error);
+        Assert.Equal("[!Theme sharing does not run as administrator. Run this command from a normal terminal.!]", Strings.ThemeElevated);
+        Assert.StartsWith("[!The import succeeded,", Strings.ThemeRetainedBackup("backup"));
+    }
+
+    [Fact]
     public void Messages_come_from_the_compiled_English_resources()
     {
         Assert.Equal("No supported screens found.", Strings.NoSupportedScreens);

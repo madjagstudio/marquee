@@ -300,7 +300,7 @@ public static partial class SafeFile
     }
 
     /// The path with every short (8.3) name in its long form, which is how FinalPath names it.
-    static string LongPath(string path)
+    internal static string LongPath(string path)
     {
         var buffer = new char[1024];
         while (true)

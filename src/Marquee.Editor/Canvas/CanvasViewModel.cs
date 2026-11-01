@@ -27,7 +27,7 @@ public sealed partial class CanvasViewModel : ObservableObject, IDisposable
     CanvasGeometry? _geometry;
     long _started;
     WriteableBitmap? _frame;
-    ZoomMode _zoomMode = ZoomMode.Fit;
+    double? _zoom;
     Size _viewport;
     double _dpiScale = 1;
     CanvasTransform _transform = CanvasTransform.Identity;
@@ -58,14 +58,22 @@ public sealed partial class CanvasViewModel : ObservableObject, IDisposable
         private set => Set(ref _frame, value);
     }
 
-    public ZoomMode ZoomMode
+    /// Null means Fit; a number is a fixed zoom in screen pixels per theme pixel.
+    public double? Zoom
     {
-        get => _zoomMode;
+        get => _zoom;
         set
         {
-            if (Set(ref _zoomMode, value)) UpdateZoom();
+            double? next = value is { } number ? CanvasTransform.ClampZoom(number) : null;
+            if (_zoom == next) return;
+            CancelGesture();
+            if (Set(ref _zoom, next)) UpdateZoom();
         }
     }
+
+    public bool IsFitZoom => Zoom is null;
+    public bool IsActualZoom => Zoom is { } zoom && Math.Abs(zoom - 1) < 1e-9;
+    public bool IsDoubleZoom => Zoom is { } zoom && Math.Abs(zoom - 2) < 1e-9;
 
     public CanvasTransform Transform
     {
@@ -195,9 +203,12 @@ public sealed partial class CanvasViewModel : ObservableObject, IDisposable
     void UpdateZoom()
     {
         var canvas = Session?.CanvasSize ?? SKSizeI.Empty;
-        Transform = new CanvasTransform(CanvasTransform.ZoomFor(_zoomMode, _viewport, canvas, _dpiScale), _dpiScale);
+        Transform = new CanvasTransform(CanvasTransform.ZoomFor(_zoom, _viewport, canvas, _dpiScale), _dpiScale);
         Raise(nameof(SurfaceSize));
         Raise(nameof(ZoomText));
+        Raise(nameof(IsFitZoom));
+        Raise(nameof(IsActualZoom));
+        Raise(nameof(IsDoubleZoom));
         UpdateOverlay();
     }
 
