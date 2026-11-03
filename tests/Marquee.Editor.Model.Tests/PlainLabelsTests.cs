@@ -8,11 +8,39 @@ namespace Marquee.Editor.Model.Tests;
 public class PlainLabelsTests
 {
     [Fact]
-    public void Missing_resource_falls_back_to_key_and_other_labels_remain_available()
+    public void Scale_grid_controls_are_distinct_from_the_legacy_grid()
     {
-        var text = typeof(PlainLabels).GetMethod("Text", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-        Assert.Equal("MissingLabel", text.Invoke(null, ["MissingLabel"]));
-        Assert.Equal("Widget opacity", PlainLabels.For("text", "style.opacity")!.Label);
+        var count = PlainLabels.For("graph", "scale.gridlines")!;
+        var color = PlainLabels.For("graph", "scale.color")!;
+        Assert.EndsWith("Scale gridlines", count.Label);
+        Assert.EndsWith("Scale line colour", color.Label);
+        Assert.NotEqual(PlainLabels.For("graph", "grid.lines")!.Label, count.Label);
+        Assert.NotEqual(PlainLabels.For("graph", "grid.color")!.Label, color.Label);
+        Assert.Contains("0 gridlines also hides the grid", count.Tooltip);
+    }
+
+    [Theory]
+    [InlineData("layer.fill")]
+    [InlineData("layer.image")]
+    [InlineData("layer.video")]
+    [InlineData("layer.shader")]
+    public void Every_layer_has_geometry_labels_in_the_position_section(string owner)
+    {
+        foreach (var (key, expected) in new[] { ("at", "Position"), ("size", "Size"), ("rotate", "Rotation") })
+        {
+            var label = PlainLabels.For(owner, key);
+            Assert.NotNull(label);
+            Assert.Equal(expected, label.Label);
+            Assert.Equal(PlainSection.Position, label.Section);
+        }
+    }
+
+    [Fact]
+    public void Opacity_label_uses_the_shared_resource_lookup()
+    {
+        var label = PlainLabels.For("text", "style.opacity")!;
+        Assert.Equal(ModuleText.Get("WidgetOpacity"), label.Label);
+        Assert.Equal(ModuleText.Get("WidgetOpacityTip"), label.Tooltip);
         Assert.NotNull(PlainLabels.For("text", "text"));
     }
 

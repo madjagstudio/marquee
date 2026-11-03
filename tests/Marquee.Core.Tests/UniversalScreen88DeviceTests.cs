@@ -9,13 +9,15 @@ namespace Marquee.Core.Tests;
 
 public class UniversalScreen88DeviceTests
 {
-    static readonly DateTime FixedNow = new(2026, 10, 16, 18, 30, 5);
+    static readonly DateTimeOffset FixedNow = new(2026, 10, 16, 23, 30, 5, TimeSpan.Zero);
+    static readonly TimeZoneInfo TestZone = TimeZoneInfo.CreateCustomTimeZone(
+        "TestMinusFive", TimeSpan.FromHours(-5), "TestMinusFive", "TestMinusFive");
 
     readonly FakeUsbTransport _usb = new();
-    readonly ManualTime _time = new();
+    readonly ManualTime _time = new(FixedNow, TestZone);
 
     UniversalScreen88Device CreateDevice() =>
-        new(() => _usb, Orientation.Landscape, new HeaderBuilder(() => 1), () => FixedNow, _time);
+        new(() => _usb, Orientation.Landscape, new HeaderBuilder(() => 1), time: _time);
 
     static byte Cmd(byte[] write) => Packets.DecryptHeader(write)[0];
     static byte[] Params(byte[] write) => Packets.DecryptHeader(write)[8..];
@@ -87,7 +89,7 @@ public class UniversalScreen88DeviceTests
                 transports.Add(transport);
                 return transport;
             },
-            Orientation.Landscape, new HeaderBuilder(() => 1), () => FixedNow);
+            Orientation.Landscape, new HeaderBuilder(() => 1), time: _time);
 
         device.Open();
         device.Open();
@@ -107,6 +109,23 @@ public class UniversalScreen88DeviceTests
 
         Assert.True(_usb.Disposed);
         Assert.Throws<InvalidOperationException>(() => device.PushFrame(Images.Landscape(SKColors.Red)));
+    }
+
+    [Fact]
+    public void Failed_Open_after_GetVer_clears_firmware_version_and_leaves_device_closed()
+    {
+        _usb.Responder = write => Cmd(write) == (byte)Command.GetVer ? GetVerReply("US88-1.0") : null;
+        var fault = new IOException("initialization failed after GetVer");
+        _usb.WriteFault = write => Cmd(write) == (byte)Command.FrameRate ? fault : null;
+        using var device = CreateDevice();
+
+        Assert.Same(fault, Assert.Throws<IOException>(() => device.Open()));
+
+        Assert.Contains(_usb.Writes, write => Cmd(write) == (byte)Command.GetVer);
+        Assert.Null(device.FirmwareVersion);
+        Assert.True(_usb.Disposed);
+        using var frame = Images.Landscape(SKColors.Red);
+        Assert.Throws<InvalidOperationException>(() => device.PushFrame(frame));
     }
 
     [Fact]
@@ -148,7 +167,8 @@ public class UniversalScreen88DeviceTests
     [Fact]
     public void PushFrame_in_portrait_sends_unrotated_panel_jpeg()
     {
-        using var device = new UniversalScreen88Device(() => _usb, Orientation.Portrait, new HeaderBuilder(() => 1), () => FixedNow);
+        using var device = new UniversalScreen88Device(
+            () => _usb, Orientation.Portrait, new HeaderBuilder(() => 1), time: _time);
         device.Open();
 
         device.PushFrame(Images.Portrait(SKColors.Red));
@@ -175,6 +195,32 @@ public class UniversalScreen88DeviceTests
         _time.Advance(RepeatedFrames.RefreshEvery);
         device.PushFrame(Images.Landscape(SKColors.Blue));
         Assert.Equal(before + 3, _usb.Writes.Count);
+    }
+
+    [Fact]
+    public void One_clock_controls_frame_refresh_and_local_time_on_reopen()
+    {
+        using var device = CreateDevice();
+        device.Open();
+        using var frame = Images.Landscape(SKColors.Red);
+        var before = _usb.Writes.Count;
+
+        device.PushFrame(frame);
+        _time.Advance(RepeatedFrames.RefreshEvery - TimeSpan.FromMilliseconds(1));
+        device.PushFrame(frame);
+        Assert.Equal(before + 1, _usb.Writes.Count);
+
+        _time.Advance(TimeSpan.FromMilliseconds(1));
+        device.PushFrame(frame);
+        Assert.Equal(before + 2, _usb.Writes.Count);
+
+        _time.Advance(TimeSpan.FromHours(6) - RepeatedFrames.RefreshEvery);
+        device.Open();
+
+        var clocks = _usb.Writes.Where(write => Cmd(write) == (byte)Command.SetClock).ToArray();
+        Assert.Equal(2, clocks.Length);
+        Assert.Equal(new byte[] { 0x07, 0xEA, 10, 16, 18, 30, 5, 2 }, Params(clocks[0])[..8]);
+        Assert.Equal(new byte[] { 0x07, 0xEA, 10, 17, 0, 30, 5, 2 }, Params(clocks[1])[..8]);
     }
 
     [Fact]
@@ -243,7 +289,8 @@ public class UniversalScreen88DeviceTests
     [InlineData(Orientation.Landscape, 1920, 480)]
     public void Info_reports_canvas_for_orientation(Orientation orientation, int width, int height)
     {
-        using var device = new UniversalScreen88Device(() => _usb, orientation, new HeaderBuilder(() => 1), () => FixedNow);
+        using var device = new UniversalScreen88Device(
+            () => _usb, orientation, new HeaderBuilder(() => 1), time: _time);
 
         Assert.Equal(width, device.Info.Width);
         Assert.Equal(height, device.Info.Height);

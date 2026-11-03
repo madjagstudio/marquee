@@ -19,7 +19,7 @@
     <value>Usage:
   marquee devices
   marquee show-image &lt;file&gt; [--orientation portrait|portrait-flipped|landscape|landscape-flipped] [--brightness 0-100] [--repeat N] [--sink &lt;folder&gt;]
-  marquee sensors [--sensors lhm|hwinfo|none] [--no-claude-usage] [--raw] [--config &lt;file&gt;]
+  marquee sensors [--sensors lhm|hwinfo|none] [--no-claude-usage] [--raw | --keys-only] [--primary-only] [--config &lt;file&gt;]
   marquee run [&lt;theme-folder&gt;] [--orientation ...] [--fps 1-60] [--sensors lhm|hwinfo|none] [--preview] [--sink &lt;folder&gt;] [--frames N]
               [--http-port 1024-65535 | --no-http] [--no-claude-usage] [--no-fps] [--config &lt;file&gt;]
   marquee validate &lt;theme-folder|zip&gt; [--fps 1-60]
@@ -32,7 +32,9 @@
   marquee claim-screen      (in an administrator terminal: stops L-Connect until a running Marquee has the screen)
   marquee statusline        (Claude Code runs this; see setup-claude)
 Settings not given on the command line come from %LOCALAPPDATA%\Marquee\config.yaml, or the file --config names.
-A --sink run reads only the file --config names, and leaves the saved Claude Code limits alone.</value>
+A --sink run reads only the file --config names, and leaves the saved Claude Code limits alone.
+For sensors, --primary-only disables fallback for this listing; --keys-only prints fresh hardware key names only,
+skips agents and sends diagnostics to stderr. --keys-only cannot be combined with --raw.</value>
     <comment>Printed when the arguments are wrong. Commands, options and paths stay as they are; names such as &lt;file&gt;, the note in parentheses and the last two sentences may be translated.</comment>
   </data>
   <data name="LogWarning" xml:space="preserve">
@@ -80,6 +82,10 @@ A --sink run reads only the file --config names, and leaves the saved Claude Cod
   </data>
   <data name="NoReadings" xml:space="preserve">
     <value>No provider returned any readings.</value>
+  </data>
+  <data name="NoHardwareKeys" xml:space="preserve">
+    <value>No hardware source returned any fresh hardware keys.</value>
+    <comment>marquee sensors --keys-only, when there are no fresh cpu., gpu., ram. or fan. keys.</comment>
   </data>
   <data name="RawReadings" xml:space="preserve">
     <value>Raw readings from {0}:</value>
@@ -367,6 +373,14 @@ A --sink run reads only the file --config names, and leaves the saved Claude Cod
   </data>
   <data name="ThemeImportRunning" xml:space="preserve">
     <value>Marquee is importing or recovering themes. Try again in a moment.</value>
+  </data>
+  <data name="ThemeAccessDenied" xml:space="preserve">
+    <value>Access to a file, folder, or import lock was denied. Check the location and permissions shown below, then try again.</value>
+    <comment>ThemeFailureDetail supplies the affected path and original OS reason, escaped for terminal display.</comment>
+  </data>
+  <data name="ThemeTemporarilyLocked" xml:space="preserve">
+    <value>A file or folder needed for the import is temporarily locked, possibly by another program. Wait a moment and try again.</value>
+    <comment>ThemeFailureDetail supplies the affected path and original OS reason, escaped for terminal display. The lock owner is not known.</comment>
   </data>
   <data name="ThemeUnsafePath" xml:space="preserve">
     <value>This path cannot be used safely for sharing a theme. Choose a normal folder and output path without links.</value>

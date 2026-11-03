@@ -4,6 +4,7 @@ using Marquee.Core.Logging;
 using Marquee.Core.Sensors;
 using Marquee.Host;
 using Marquee.Providers.Agents.Claude;
+using Marquee.Tests.TestSupport;
 using SkiaSharp;
 
 namespace Marquee.App.Tests.TestSupport;
@@ -12,6 +13,8 @@ namespace Marquee.App.Tests.TestSupport;
 /// listen, and the Claude limits in a temp file.
 sealed class FakeServices(string claudeLimitsPath) : IEngineServices
 {
+    public IReadOnlyList<GpuDriverChange> DriverChanges { get; set; } = [];
+    public IReadOnlyList<GpuDriverChange> CheckGpuDriverChanges(ILog log) => DriverChanges;
     /// Whether a screen is plugged in; CreateDevice makes a new FakeScreen each time while it is.
     public volatile bool ScreenPluggedIn = true;
 
@@ -50,7 +53,13 @@ sealed class FakeServices(string claudeLimitsPath) : IEngineServices
 
     public IDisposable StartStatusLineServer(SensorStore store, ILog log) => new Nothing();
 
-    public IDisposable StartCustomValuesServer(SensorStore store, ILog log, int port, int maxKeys) => new Nothing();
+    public SensorStore? Sensors { get; private set; }
+
+    public IDisposable StartCustomValuesServer(SensorStore store, ILog log, int port, int maxKeys)
+    {
+        Sensors = store;
+        return new Nothing();
+    }
 
     public IDisposable StartSensorFeedServer(SensorStore store, ILog log) => new Nothing();
 
@@ -69,7 +78,7 @@ sealed class FakeServices(string claudeLimitsPath) : IEngineServices
     public IServiceControl CreateServiceControl() => new NoServiceControl(this);
 
     /// A name of this instance's own, so a Marquee running on the same PC never sees the test's signal.
-    public string ScreenSignalName { get; } = $@"Local\Marquee.Tests.ScreenOpen.{Guid.NewGuid():N}";
+    public string ScreenSignalName { get; } = new TestKernelNames().Local("ScreenOpen");
 
     sealed class NoServiceControl(FakeServices services) : IServiceControl
     {

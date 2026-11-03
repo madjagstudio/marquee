@@ -8,7 +8,7 @@ public class PushCommandTests
     [Fact]
     public void Push_says_http_is_off_in_config_yaml_instead_of_trying()
     {
-        var config = Path.Combine(Path.GetTempPath(), "marquee-config-" + Guid.NewGuid().ToString("N")[..8] + ".yaml");
+        var config = Path.Combine(Path.GetTempPath(), "marquee-config-" + Guid.NewGuid().ToString("N") + ".yaml");
         File.WriteAllText(config, "http: off\n");
         try
         {

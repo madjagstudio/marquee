@@ -25,6 +25,7 @@ public sealed partial class CanvasViewModel : ObservableObject, IDisposable
     readonly StyleClipboard _styles = new();
     EditorWorkspace? _workspace;
     CanvasGeometry? _geometry;
+    BackgroundGeometry? _backgroundGeometry;
     long _started;
     WriteableBitmap? _frame;
     double? _zoom;
@@ -116,6 +117,7 @@ public sealed partial class CanvasViewModel : ObservableObject, IDisposable
         _workspace = workspace;
         _started = _time.GetTimestamp();
         _geometry = null;
+        _backgroundGeometry = null;
         _group = null;
         _groupHintShown = false;
         workspace.Session.Changed += OnSessionChanged;
@@ -137,6 +139,7 @@ public sealed partial class CanvasViewModel : ObservableObject, IDisposable
         workspace.Values.Updated -= OnValuesUpdated;
         _workspace = null;
         _geometry = null;
+        _backgroundGeometry = null;
         Overlay = CanvasOverlay.Empty;
     }
 
@@ -174,8 +177,13 @@ public sealed partial class CanvasViewModel : ObservableObject, IDisposable
     CanvasGeometry? Geometry() =>
         _geometry ??= Session is { Theme: not null } session ? CanvasGeometry.Of(session) : null;
 
+    BackgroundGeometry? Backgrounds() =>
+        _backgroundGeometry ??= Session is { Theme: not null } session ? BackgroundGeometry.Of(session) : null;
+
     void OnSessionChanged(object? sender, SessionChanges changes)
     {
+        if ((changes & (SessionChanges.Document | SessionChanges.Theme)) != 0)
+            _backgroundGeometry = null;
         if (changes.HasFlag(SessionChanges.Theme))
         {
             _geometry = null;
@@ -188,7 +196,7 @@ public sealed partial class CanvasViewModel : ObservableObject, IDisposable
 
         if (!_selectingCanvas && changes.HasFlag(SessionChanges.Selection)
             && Session?.Selection is { Count: 1 } selected)
-            Group = CanvasGeometry.GroupOf(selected[0]);
+            Group = Session.SelectedLayer is not null ? null : CanvasGeometry.GroupOf(selected[0]);
 
         UpdateOverlay();
         _redraw.Request();
@@ -216,8 +224,7 @@ public sealed partial class CanvasViewModel : ObservableObject, IDisposable
 
     IReadOnlyList<Point> ToView(IEnumerable<SKPoint> theme) => theme.Select(ToView).ToList();
 
-    /// Works out what to draw over the frame. During a drag the selection follows the preview: each dragged widget's
-    /// outline is where the drag has it, and one widget keeps its handles.
+    /// Works out what to draw over the frame. Widget and background outlines and handles follow their previews.
     void UpdateOverlay()
     {
         if (Session is not { } session || Geometry() is not { } geometry)
@@ -234,9 +241,15 @@ public sealed partial class CanvasViewModel : ObservableObject, IDisposable
                 : ToView(geometry.CornersOf(path)))
             .ToList();
 
+        if (session.SelectedLayer is { } layerPath && Backgrounds()?.Find(layerPath) is { Hidden: false } layer)
+        {
+            var placement = session.PreviewBackgroundPlacement;
+            outlines.Add(ToView(Corners(SKMatrix.Identity, placement?.Bounds ?? layer.Bounds, placement?.Rotate ?? layer.Rotate)));
+        }
+
         var handles = new List<HandleMark>();
         Point? rotateFrom = null;
-        if (_gesture is not Boxing && FrameOf(geometry, session, placements) is { } frame)
+        if (CanEdit && _gesture is not Boxing && FrameOf(geometry, session, placements) is { } frame)
         {
             var scale = (float)Transform.Scale;
             handles.AddRange(frame.Handles(scale)
@@ -253,15 +266,23 @@ public sealed partial class CanvasViewModel : ObservableObject, IDisposable
         Overlay = new CanvasOverlay(outlines, handles, rotateFrom, guides, marquee, groupOutline) { Warnings = warnings };
     }
 
-    /// The selection's frame, following a drag of one widget; null while several are dragged (their outlines follow
-    /// them, and the frame comes back when the drag ends), or when the selection has none.
-    static SelectionFrame? FrameOf(CanvasGeometry geometry, EditorSession session, IReadOnlyDictionary<YamlPath, WidgetPlacement> placements)
+    /// The selection's frame, following a drag of one widget or background; null while several are dragged (their
+    /// outlines follow them, and the frame comes back when the drag ends), or when the selection has none.
+    BoxFrame? FrameOf(CanvasGeometry geometry, EditorSession session, IReadOnlyDictionary<YamlPath, WidgetPlacement> placements)
     {
+        if (session.SelectedLayer is { } layer)
+        {
+            var background = Backgrounds()?.FrameOf(layer);
+            return background is not null && session.PreviewBackgroundPlacement is { } preview
+                ? background with { Box = preview.Bounds, Rotate = preview.Rotate }
+                : background;
+        }
         var frame = SelectionFrame.Of(geometry, session.Selection);
-        if (frame is null || placements.Count == 0) return frame;
+        if (frame is null) return null;
+        var box = new BoxFrame(frame.Box, frame.Rotate, frame.ParentToCanvas, frame.CanRotate);
+        if (placements.Count == 0) return box;
         return frame.CanRotate && placements.TryGetValue(frame.Widgets[0].Path, out var placed)
-            ? frame with { Box = placed.Bounds, Rotate = placed.Rotate }
-            : null;
+            ? box with { Box = placed.Bounds, Rotate = placed.Rotate } : null;
     }
 
     /// A box's corners on the canvas, as CanvasGeometry.CornersOf gives them, for a box the drag has moved: turned about

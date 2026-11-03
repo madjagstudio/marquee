@@ -14,3 +14,6 @@ Before a pull request, build and test from the repository root:
 dotnet build -c Release
 dotnet test -c Release
 ```
+
+Tests must leave running editors and trays alone. See [Test isolation](docs/testing-isolation.md)
+for named-object and temporary-folder rules and a manual coexistence check.

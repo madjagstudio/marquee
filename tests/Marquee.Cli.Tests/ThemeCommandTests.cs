@@ -32,6 +32,49 @@ public class ThemeCommandTests
     }
 
     [Theory]
+    [InlineData(ThemeSharingFailure.AccessDenied, null)]
+    [InlineData(ThemeSharingFailure.AccessDenied, "")]
+    [InlineData(ThemeSharingFailure.AccessDenied, @"C:\themes\staged: original OS reason")]
+    [InlineData(ThemeSharingFailure.TemporarilyLocked, null)]
+    [InlineData(ThemeSharingFailure.TemporarilyLocked, "")]
+    [InlineData(ThemeSharingFailure.TemporarilyLocked, @"C:\themes\staged: original OS reason")]
+    public void Import_reports_distinct_filesystem_failures(ThemeSharingFailure failure, string? detail)
+    {
+        using var resources = SwappedResources.Pseudo();
+        using var root = new TempTheme(Layout);
+        var result = Run(root, ["import", "source.zip"],
+            elevated: () => throw new ThemeSharingException(failure, detail));
+        var message = failure == ThemeSharingFailure.AccessDenied
+            ? Strings.ThemeAccessDenied : Strings.ThemeTemporarilyLocked;
+        Assert.Equal(1, result.Exit);
+        Assert.Empty(result.Out);
+        Assert.Equal((string.IsNullOrEmpty(detail) ? message : Strings.ThemeFailureDetail(message, detail))
+            + Environment.NewLine, result.Error);
+        Assert.DoesNotContain(Strings.ThemeImportInUse, result.Error);
+        Assert.DoesNotContain(Strings.ThemeImportRunning, result.Error);
+    }
+
+    [Theory]
+    [InlineData(ThemeSharingFailure.AccessDenied)]
+    [InlineData(ThemeSharingFailure.TemporarilyLocked)]
+    public void Filesystem_failure_details_escape_terminal_controls(ThemeSharingFailure failure)
+    {
+        using var resources = SwappedResources.Pseudo();
+        using var root = new TempTheme(Layout);
+        var result = Run(root, ["import", "source.zip"],
+            elevated: () => throw new ThemeSharingException(failure, "staged\u001B[2K\u202E: original OS reason"));
+        Assert.Equal(1, result.Exit);
+        Assert.Empty(result.Out);
+        var message = failure == ThemeSharingFailure.AccessDenied
+            ? Strings.ThemeAccessDenied : Strings.ThemeTemporarilyLocked;
+        Assert.Equal(Strings.ThemeFailureDetail(message, "staged\\u001B[2K\\u202E: original OS reason")
+            + Environment.NewLine, result.Error);
+        Assert.Contains("staged\\u001B[2K\\u202E: original OS reason", result.Error);
+        Assert.DoesNotContain('\u001B', result.Error);
+        Assert.DoesNotContain('\u202E', result.Error);
+    }
+
+    [Theory]
     [InlineData]
     [InlineData("export")]
     [InlineData("import")]
@@ -69,7 +112,7 @@ public class ThemeCommandTests
         var output = Path.Combine(root.Folder, explicitOutput ? "chosen file.zip" : "my theme.zip");
         Assert.Equal(0, result.Exit);
         Assert.Empty(result.Error);
-        Assert.Contains(output, result.Out);
+        Assert.Contains(Strings.ThemeExportSucceeded(output), result.Out.Split(Environment.NewLine));
         using var zip = ZipFile.OpenRead(output);
         Assert.Equal(["layout.yaml"], zip.Entries.Select(e => e.FullName));
         Assert.Equal("private notes", File.ReadAllText(Path.Combine(root.Folder, "my theme", "unused.txt")));
@@ -80,18 +123,23 @@ public class ThemeCommandTests
     [Fact]
     public void Export_requires_explicit_replace_and_preserves_old_output_on_validation_errors()
     {
+        using var resources = SwappedResources.Pseudo();
         using var root = new TempTheme(Layout);
         root.AddFile("my-theme/layout.yaml", Layout);
         var output = Path.Combine(root.Folder, "shared.zip");
         File.WriteAllText(output, "old bytes");
         var refused = Run(root, ["export", "my-theme", "shared.zip"]);
         Assert.Equal(1, refused.Exit);
-        Assert.Contains("--replace", refused.Error);
+        Assert.Empty(refused.Out);
+        Assert.Equal(Strings.ThemeFailureDetail(Strings.ThemeExportExists, output) + Environment.NewLine, refused.Error);
         Assert.Equal("old bytes", File.ReadAllText(output));
         root.AddFile("my-theme/layout.yaml", Layout + "background:\n  - image: absent.png\n");
         var invalid = Run(root, ["export", "my-theme", "shared.zip", "--replace"]);
         Assert.Equal(1, invalid.Exit);
-        Assert.Contains("absent.png: error:", invalid.Out);
+        var issue = Assert.Single(Free.Validate(Path.Combine(root.Folder, "my-theme")).Issues);
+        Assert.Equal((IssueSeverity.Error, "absent.png", 0), (issue.Severity, issue.File, issue.Line));
+        Assert.Contains(Strings.ValidateError("absent.png", issue.Message), invalid.Out.Split(Environment.NewLine));
+        Assert.Empty(invalid.Error);
         Assert.Equal("old bytes", File.ReadAllText(output));
         root.AddFile("my-theme/layout.yaml", Layout);
         Assert.Equal(0, Run(root, ["export", "my-theme", "shared.zip", "--replace"]).Exit);
@@ -102,18 +150,19 @@ public class ThemeCommandTests
     [Fact]
     public void Import_renames_and_replaces_only_with_explicit_choices()
     {
+        using var resources = SwappedResources.Pseudo();
         using var root = new TempTheme(Layout);
         Zip(root);
         var installed = Path.Combine(root.Folder, "user themes", "shared theme");
         var first = Run(root, ["import", "shared theme.zip"]);
         Assert.Equal(0, first.Exit);
-        Assert.Contains(installed, first.Out);
+        Assert.Contains(Strings.ThemeImportSucceeded(installed), first.Out.Split(Environment.NewLine));
+        Assert.Empty(first.Error);
         File.WriteAllText(Path.Combine(installed, "stale.txt"), "old");
         var before = File.ReadAllBytes(Path.Combine(installed, "layout.yaml"));
         var refused = Run(root, ["import", "shared theme.zip"]);
         Assert.Equal(1, refused.Exit);
-        Assert.Contains("--name", refused.Error);
-        Assert.Contains("--replace", refused.Error);
+        Assert.Equal(Strings.ThemeFailureDetail(Strings.ThemeImportExists, installed) + Environment.NewLine, refused.Error);
         Assert.Equal(before, File.ReadAllBytes(Path.Combine(installed, "layout.yaml")));
         Assert.Equal("old", File.ReadAllText(Path.Combine(installed, "stale.txt")));
         Assert.Equal(0, Run(root, ["import", "shared theme.zip", "--name", "my copy"]).Exit);
@@ -126,13 +175,22 @@ public class ThemeCommandTests
     [Fact]
     public void Invalid_archive_prints_all_problems_and_installs_nothing()
     {
+        using var resources = SwappedResources.Pseudo();
         using var root = new TempTheme(Layout);
-        Zip(root, Layout + "background:\n  - image: a.png\n  - image: b.png\n");
+        var zip = Zip(root, Layout + "background:\n  - image: a.png\n  - image: b.png\n");
         var result = Run(root, ["import", "shared theme.zip"]);
         Assert.Equal(1, result.Exit);
-        Assert.Contains("a.png: error:", result.Out);
-        Assert.Contains("b.png: error:", result.Out);
-        Assert.Contains("2 errors", result.Out);
+        Assert.Empty(result.Error);
+        using var prepared = Free.OpenZip(zip);
+        Assert.Equal(2, prepared.Report.Errors);
+        Assert.Equal(0, prepared.Report.Warnings);
+        Assert.Equal([(IssueSeverity.Error, "a.png", 0), (IssueSeverity.Error, "b.png", 0)],
+            prepared.Report.Issues.Select(issue => (issue.Severity, issue.File, issue.Line)));
+        Assert.Equal([
+            Strings.ValidateError("a.png", prepared.Report.Issues[0].Message),
+            Strings.ValidateError("b.png", prepared.Report.Issues[1].Message),
+            Strings.ValidateSummary("shared theme", "portrait", 480, 1920, Strings.ManyErrors(2)),
+        ], result.Out.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
         Assert.False(Directory.Exists(Path.Combine(root.Folder, "user themes")));
     }
 
@@ -142,17 +200,19 @@ public class ThemeCommandTests
     [InlineData(".hidden")]
     public void Invalid_names_are_refused_without_installing(string name)
     {
+        using var resources = SwappedResources.Pseudo();
         using var root = new TempTheme(Layout);
         Zip(root);
         var result = Run(root, ["import", "shared theme.zip", "--name", name]);
         Assert.Equal(1, result.Exit);
-        Assert.Contains("--name", result.Error);
+        Assert.Equal(Strings.ThemeFailureDetail(Strings.ThemeInvalidName, name) + Environment.NewLine, result.Error);
         Assert.False(Directory.Exists(Path.Combine(root.Folder, "user themes")));
     }
 
     [Fact]
     public void An_open_editor_blocks_replacement_and_explains_close_or_rename()
     {
+        using var resources = SwappedResources.Pseudo();
         using var root = new TempTheme(Layout);
         Zip(root);
         root.AddFile("user themes/mine/layout.yaml", "old bytes");
@@ -161,8 +221,7 @@ public class ThemeCommandTests
         Assert.NotNull(held);
         var result = Run(root, ["import", "shared theme.zip", "--name", "mine", "--replace"]);
         Assert.Equal(1, result.Exit);
-        Assert.Contains("--name", result.Error);
-        Assert.Contains(Strings.ThemeImportInUse, result.Error);
+        Assert.Equal(Strings.ThemeFailureDetail(Strings.ThemeImportInUse, target) + Environment.NewLine, result.Error);
         Assert.Equal("old bytes", File.ReadAllText(Path.Combine(target, "layout.yaml")));
     }
 
@@ -171,11 +230,12 @@ public class ThemeCommandTests
     [InlineData("import")]
     public void Elevation_refuses_before_reading_even_a_missing_input(string command)
     {
+        using var resources = SwappedResources.Pseudo();
         using var root = new TempTheme(Layout);
         var result = Run(root, [command, "does-not-exist"], elevated: () => true);
         Assert.Equal(1, result.Exit);
         Assert.Empty(result.Out);
-        Assert.Contains("normal terminal", result.Error);
+        Assert.Equal(Strings.ThemeElevated + Environment.NewLine, result.Error);
         Assert.Equal([Path.Combine(root.Folder, "layout.yaml")], Directory.GetFileSystemEntries(root.Folder));
     }
 
@@ -198,17 +258,16 @@ public class ThemeCommandTests
     [Theory]
     [InlineData("export")]
     [InlineData("import")]
-    public void InUse_message_names_the_options_each_command_supports(string command)
+    public void InUse_message_uses_the_resource_for_each_command(string command)
     {
         using var resources = SwappedResources.Pseudo();
         using var root = new TempTheme(Layout);
         var result = Run(root, [command, "source"],
             elevated: () => throw new ThemeSharingException(ThemeSharingFailure.InUse));
         Assert.Equal(1, result.Exit);
-        Assert.StartsWith("[!", result.Error);
-        Assert.Contains(command == "export" ? Strings.ThemeExportInUse : Strings.ThemeImportInUse, result.Error);
-        if (command == "export") Assert.DoesNotContain("--name", result.Error);
-        else Assert.Contains("--name", result.Error);
+        Assert.Empty(result.Out);
+        Assert.Equal((command == "export" ? Strings.ThemeExportInUse : Strings.ThemeImportInUse)
+            + Environment.NewLine, result.Error);
     }
 
     [Fact]
@@ -223,18 +282,20 @@ public class ThemeCommandTests
         Assert.NotNull(held);
         var result = Run(root, ["import", "shared theme.zip", "--name", "renamed"]);
         Assert.Equal(1, result.Exit);
-        Assert.Contains(Strings.ThemeImportRunning, result.Error);
-        Assert.DoesNotContain("--name", result.Error);
+        Assert.Equal(Strings.ThemeFailureDetail(Strings.ThemeImportRunning, themes) + Environment.NewLine, result.Error);
         Assert.Empty(Directory.GetFileSystemEntries(themes));
     }
 
     [Fact]
     public void An_overlong_source_path_reports_an_unsafe_path_without_writing()
     {
+        using var resources = SwappedResources.Pseudo();
         using var root = new TempTheme(Layout);
-        var result = Run(root, ["export", new string('x', 32768)]);
+        var source = new string('x', 32768);
+        var detail = Assert.Throws<PathTooLongException>(() => Path.GetFullPath(source, root.Folder)).Message;
+        var result = Run(root, ["export", source]);
         Assert.Equal(1, result.Exit);
-        Assert.Contains(Strings.ThemeUnsafePath, result.Error);
+        Assert.Equal(Strings.ThemeFailureDetail(Strings.ThemeUnsafePath, detail) + Environment.NewLine, result.Error);
         Assert.Empty(result.Out);
         Assert.Equal([Path.Combine(root.Folder, "layout.yaml")], Directory.GetFileSystemEntries(root.Folder));
     }
@@ -246,10 +307,13 @@ public class ThemeCommandTests
         root.AddFile("source/layout.yaml", Layout + "widgets:\n  - { type: text, at: [0, 0], size: [10, 10], text: hi, style: { font: NoSuchFamily123 } }\n");
         var exported = Run(root, ["export", "source"]);
         Assert.Equal(0, exported.Exit);
-        Assert.Contains("warning:", exported.Out);
+        var issue = Assert.Single(Free.Validate(Path.Combine(root.Folder, "source")).Issues);
+        Assert.Equal((IssueSeverity.Warning, "layout.yaml", 0), (issue.Severity, issue.File, issue.Line));
+        Assert.Contains(Strings.ValidateWarning("layout.yaml", issue.Message), exported.Out.Split(Environment.NewLine));
+        Assert.Empty(exported.Error);
         var imported = Run(root, ["import", "source.zip"]);
         Assert.Equal(0, imported.Exit);
-        Assert.Contains("warning:", imported.Out);
+        Assert.Contains(Strings.ValidateWarning("layout.yaml", issue.Message), imported.Out.Split(Environment.NewLine));
         Assert.Empty(imported.Error);
     }
 
@@ -269,7 +333,9 @@ public class ThemeCommandTests
         {
             Assert.Equal(0, ValidateCommand.Run([Path.Combine(root.Folder, "my-theme.zip")], Free,
                 new ThemeLocator([], root.Folder), () => false));
-            Assert.Contains("no problems found", console.Out);
+            Assert.Equal(Strings.ValidateSummary("my-theme", "portrait", 480, 1920, Strings.NoProblemsFound)
+                + Environment.NewLine, console.Out);
+            Assert.Empty(console.Error);
         }
         Assert.Equal(0, Run(root, ["import", @".\my-theme.zip", "--replace"]).Exit);
         var target = Path.Combine(root.Folder, "user themes", "my-theme");
@@ -287,14 +353,21 @@ public class ThemeCommandTests
     {
         using var culture = new CultureScope("de-DE");
         using var root = new TempTheme(Layout);
-        Zip(root, Layout + "\"\\e[2K\\u202Ebad\\t\": 1\n");
+        var zip = Zip(root, Layout + "\"\\e[2K\\u202Ebad\\t\": 1\n");
         var result = Run(root, ["import", "shared theme.zip"]);
         Assert.Equal(1, result.Exit);
-        Assert.Contains("layout.yaml:2: error:", result.Out);
+        using var prepared = Free.OpenZip(zip);
+        var issue = Assert.Single(prepared.Report.Issues);
+        Assert.Equal((IssueSeverity.Error, "layout.yaml", 2), (issue.Severity, issue.File, issue.Line));
+        Assert.Contains(Strings.ValidateErrorOnLine("layout.yaml", 2,
+            issue.Message.Replace("\u001B", "\\u001B").Replace("\u202E", "\\u202E").Replace("\t", "\\u0009")),
+            result.Out.Split(Environment.NewLine));
         Assert.Contains("\\u001B[2K\\u202Ebad\\u0009", result.Out);
         Assert.DoesNotContain('\u001B', result.Out + result.Error);
         Assert.DoesNotContain('\u202E', result.Out + result.Error);
-        Assert.Contains("portrait, 480×1920", result.Out);
+        Assert.Contains(Strings.ValidateSummary("shared theme", "portrait", 480, 1920, Strings.OneError),
+            result.Out.Split(Environment.NewLine));
+        Assert.Empty(result.Error);
     }
 
     [Fact]
@@ -304,10 +377,14 @@ public class ThemeCommandTests
         Zip(root, name: "safe\u202Ename.zip");
         var success = Run(root, ["import", "safe\u202Ename.zip"]);
         Assert.Equal(0, success.Exit);
+        Assert.Contains(Strings.ThemeImportSucceeded(Path.Combine(root.Folder, "user themes", "safe\\u202Ename")),
+            success.Out.Split(Environment.NewLine));
+        Assert.Empty(success.Error);
         Assert.Contains("safe\\u202Ename", success.Out);
         Assert.DoesNotContain('\u202E', success.Out);
         var invalid = Run(root, ["import", "safe\u202Ename.zip", "--name", "\u001B[2K"]);
         Assert.Equal(1, invalid.Exit);
+        Assert.Equal(Strings.ThemeFailureDetail(Strings.ThemeInvalidName, "\\u001B[2K") + Environment.NewLine, invalid.Error);
         Assert.Contains("\\u001B[2K", invalid.Error);
         Assert.DoesNotContain('\u001B', invalid.Error);
     }
@@ -325,7 +402,13 @@ public class ThemeCommandTests
             (_, _) => new(TimeSpan.Zero, TimeSpan.Zero), ThemeLimits.Default);
         var result = Run(root, ["import", "shared theme.zip"], validator);
         Assert.Equal(1, result.Exit);
-        Assert.Contains("s.sksl: error:", result.Out);
+        var slow = new ThemeValidator((_, _, _) => TimeSpan.FromSeconds(10),
+            (_, _) => new(TimeSpan.Zero, TimeSpan.Zero), ThemeLimits.Default);
+        using var prepared = slow.OpenZip(zip);
+        var issue = Assert.Single(prepared.Report.Issues);
+        Assert.Equal((IssueSeverity.Error, "s.sksl", 0), (issue.Severity, issue.File, issue.Line));
+        Assert.Contains(Strings.ValidateError("s.sksl", issue.Message), result.Out.Split(Environment.NewLine));
+        Assert.Empty(result.Error);
         Assert.Equal(3, calls); // Preparation, then the staged slow probe and its confirmation retry.
         Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(root.Folder, "user themes")));
     }
@@ -350,7 +433,11 @@ public class ThemeCommandTests
         root.AddFile("corrupt.zip", "not a zip");
         var imported = Run(root, ["import", "corrupt.zip"]);
         Assert.Equal(1, imported.Exit);
-        Assert.Contains("error:", imported.Out);
+        using var prepared = Free.OpenZip(Path.Combine(root.Folder, "corrupt.zip"));
+        var issue = Assert.Single(prepared.Report.Issues);
+        Assert.Equal((IssueSeverity.Error, "", 0), (issue.Severity, issue.File, issue.Line));
+        Assert.Contains(Strings.ValidateError("corrupt.zip", issue.Message), imported.Out.Split(Environment.NewLine));
+        Assert.Empty(imported.Error);
         var exported = Run(root, ["export", "missing folder"]);
         Assert.Equal(1, exported.Exit);
         Assert.NotEmpty(exported.Error);

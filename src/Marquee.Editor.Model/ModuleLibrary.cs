@@ -15,8 +15,8 @@ public sealed record Module(string Id, string Name, ModuleCategory Category, str
 
 internal static class ModuleText
 {
-    static readonly ResourceManager Resources = new("Marquee.Editor.Model.Resources.Strings", typeof(ModuleText).Assembly);
-    public static string Get(string key) => Resources.GetString(key, CultureInfo.CurrentUICulture) ?? key;
+    internal static ResourceManager ResourceManager { get; set; } = new("Marquee.Editor.Model.Resources.Strings", typeof(ModuleText).Assembly);
+    public static string Get(string key) => ResourceManager.GetString(key, CultureInfo.CurrentUICulture) ?? key;
 }
 
 public static class ModuleLibrary
@@ -31,12 +31,14 @@ public static class ModuleLibrary
         ("image", "Image", ModuleCategory.Pictures), ("video", "Video", ModuleCategory.Pictures),
         ("card", "Card", ModuleCategory.Shapes), ("label", "Label", ModuleCategory.Shapes),
     ];
-    public static IReadOnlyList<Module> All { get; } = Entries.Select(entry =>
+    static readonly IReadOnlyList<Module> Templates = Entries.Select(entry =>
     {
         using var stream = typeof(ModuleLibrary).Assembly.GetManifestResourceStream($"Marquee.Editor.Model.Modules.{entry.Id}.yaml")!;
         using var reader = new StreamReader(stream);
-        return new Module(entry.Id, ModuleText.Get(entry.Key), entry.Category, reader.ReadToEnd(), entry.Category == ModuleCategory.Pictures);
+        return new Module(entry.Id, entry.Key, entry.Category, reader.ReadToEnd(), entry.Category == ModuleCategory.Pictures);
     }).ToList();
+    // Cache YAML, but resolve display names against the current resources whenever the library is opened.
+    public static IReadOnlyList<Module> All => Templates.Select(module => module with { Name = ModuleText.Get(module.Name) }).ToList();
     public static IReadOnlyList<string> Keys { get; } = All.SelectMany(module => ThemeKeys.Of(LayoutParser.Parse(
         "canvas: { orientation: landscape }\nwidgets:\n  - " + module.Yaml.Trim().Replace("\r\n", "\n").Replace("\n", "\n    ") + "\n")))
         .Distinct(StringComparer.Ordinal).ToList();

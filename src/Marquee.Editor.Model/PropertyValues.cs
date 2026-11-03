@@ -35,7 +35,7 @@ static partial class PropertyValues
         SchemaKind.Format => Text(what, value, text => Formatting.FormatError(text) is { } error ? $"{what}: {error}" : null),
         SchemaKind.ThemeFile => Text(what, value, text => File(key, what, text)),
         SchemaKind.Point => Pair(what, value, min: null, "[x, y]"),
-        SchemaKind.Size => Pair(what, value, context.Min ?? key.Min ?? 1, "[width, height]"),
+        SchemaKind.Size => Pair(what, value, context.Min ?? key.Min ?? 1, "[width, height]", key.Max),
         SchemaKind.StyleName => Text(what, value, text => StyleName(what, text, context.StyleNames)),
         SchemaKind.Style => value is YamlMap style ? Block(ThemeSchema.Style, what, style, context with { Min = null })
             : Text(what, value, text => StyleName(what, text, context.StyleNames)),
@@ -131,11 +131,11 @@ static partial class PropertyValues
             : $"{what} must be a {string.Join(", ", key.FileTypes.SkipLast(1))} or {key.FileTypes[^1]} file";
     }
 
-    static string? Pair(string what, YamlValue value, double? min, string form)
+    static string? Pair(string what, YamlValue value, double? min, string form, double? max = null)
     {
         if (value is not YamlList { Items: [YamlText first, YamlText second] })
             return $"{what} must be two numbers, {form}";
-        return Number(what, first.Value, min, null, whole: false) ?? Number(what, second.Value, min, null, whole: false);
+        return Number(what, first.Value, min, max, whole: false) ?? Number(what, second.Value, min, max, whole: false);
     }
 
     static string? StyleName(string what, string text, IReadOnlyList<string> styles) =>

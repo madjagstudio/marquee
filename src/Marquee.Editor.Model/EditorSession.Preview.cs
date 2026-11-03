@@ -15,11 +15,17 @@ namespace Marquee.Editor.Model;
 /// Commands, undo and redo wait until it ends. A hidden widget can be dragged (from the layers panel's selection) but
 /// isn't drawn; one that uses an anchor or alias can't be dragged at all. Locked widgets aren't refused here: the
 /// canvas doesn't offer them to the mouse.
+/// Background drags use BeginBackgroundPreview and PreviewBackground for one visible, editable, unlocked layer.
+/// They share the commit/cancel lifecycle and exclude widget previews and panel interactions.
 public sealed partial class EditorSession
 {
     DragPreview? _preview;
+    BackgroundDragPreview? _backgroundPreview;
 
-    public bool IsPreviewing => _preview is not null;
+    public bool IsPreviewing => _preview is not null || _backgroundPreview is not null;
+
+    /// The active layer's current unrotated box and turn, for its canvas overlay; null outside a background drag.
+    public BackgroundPlacement? PreviewBackgroundPlacement => _backgroundPreview?.Placement;
 
     /// Where the drag has put the widgets it moved, as `at`, `size` and `rotate` would write them (in their groups'
     /// coordinates), for the canvas's selection outline to follow the drag; empty when there is no drag, or it hasn't
@@ -34,12 +40,38 @@ public sealed partial class EditorSession
     /// Starts a drag. Throws InvalidOperationException during another one, or while editing is paused.
     public void BeginPreview()
     {
+        CheckCanBeginPreview();
+        _preview = new DragPreview();
+        Raise(SessionChanges.Preview);
+    }
+
+    internal void CheckCanBeginPreview()
+    {
         ThrowIfDisposed();
         if (IsPreviewing) throw new InvalidOperationException("A drag is already being previewed.");
         ThrowIfInteracting();
         if (IsPaused || Theme is null)
             throw new InvalidOperationException($"Editing is paused until layout.yaml loads as a theme again: {LoadError}");
-        _preview = new DragPreview();
+    }
+
+    /// Starts previewing one visible, editable, unlocked background layer, exclusively of all other interactions.
+    public void BeginBackgroundPreview(YamlPath layer)
+    {
+        CheckCanBeginPreview();
+        var original = BackgroundGeometry.Of(this).Find(layer)
+            ?? throw new ArgumentException($"There is no background layer at {layer}.", nameof(layer));
+        if (original.Hidden || original.Locked || !original.IsEditable)
+            throw new InvalidOperationException("Hidden, locked or aliased background layers cannot be dragged.");
+        _backgroundPreview = new BackgroundDragPreview(original);
+        Raise(SessionChanges.Preview);
+    }
+
+    /// Gives the active layer its complete placement, without parsing the document or reopening its assets.
+    public void PreviewBackground(BackgroundPlacement placement)
+    {
+        ThrowIfDisposed();
+        var preview = _backgroundPreview ?? throw new InvalidOperationException("No background drag is being previewed.");
+        preview.Place(placement);
         Raise(SessionChanges.Preview);
     }
 
@@ -58,6 +90,23 @@ public sealed partial class EditorSession
     public void CommitPreview()
     {
         ThrowIfDisposed();
+        if (_backgroundPreview is { } background)
+        {
+            _backgroundPreview = null;
+            try
+            {
+                if (background.HasChanges)
+                    Apply(new PlaceBackgroundLayer(background.Placement) { Description = background.Description });
+                else
+                    Raise(SessionChanges.Preview);
+            }
+            catch
+            {
+                Raise(SessionChanges.Preview);
+                throw;
+            }
+            return;
+        }
         var preview = _preview ?? throw new InvalidOperationException("No drag is being previewed.");
         _preview = null;
         if (preview.Placements is not { Count: > 0 } placements)
@@ -81,8 +130,9 @@ public sealed partial class EditorSession
     public void CancelPreview()
     {
         ThrowIfDisposed();
-        if (_preview is null) return;
+        if (!IsPreviewing) return;
         _preview = null;
+        _backgroundPreview = null;
         Raise(SessionChanges.Preview);
     }
 

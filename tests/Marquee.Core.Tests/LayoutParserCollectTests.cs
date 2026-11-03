@@ -9,6 +9,28 @@ public class LayoutParserCollectTests
 {
     const string WidgetTypes = "widget type must be one of: text, value, bar, gauge, graph, image, video, shape, donut, group";
 
+    [Fact]
+    public void Invalid_background_geometry_is_collected_per_layer_including_hidden_layers()
+    {
+        var (spec, errors) = Layouts.Collect("""
+            canvas: { orientation: landscape }
+            background:
+              - image: picture.png
+                size: [0, 80]
+              - video: clip.mp4
+                hidden: true
+                rotate: 361
+              - fill: '#123456'
+                at: [-10.5, 20]
+            """);
+
+        Assert.Equal([
+            "4: background layer width must be between 1 and 8192",
+            "7: rotate must be between -360 and 360",
+        ], Layouts.Lines(errors));
+        Assert.IsType<FillLayer>(Assert.Single(spec.Background));
+    }
+
     static string SampleLayout(string name, [CallerFilePath] string file = "") =>
         File.ReadAllText(Path.Combine(Path.GetDirectoryName(file)!, "..", "..", "themes", name, "layout.yaml"));
 

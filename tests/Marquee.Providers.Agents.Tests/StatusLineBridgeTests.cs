@@ -121,10 +121,10 @@ public class StatusLineBridgeTests
     {
         using var dir = new TempDir();
         var pidFile = dir.File("child.pid");
-        // The child inherits stdout, so the pipe stays open after the shell exits; its pid goes to a file so the test can end it.
+        // The child inherits stdout, so the pipe stays open after the shell exits; record its identity for cleanup.
         // The child outlives the run's time limit by far, so a run that waited for it would time out (or take 60 s).
         var command = $"$p = Start-Process -NoNewWindow -PassThru powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 60'; " +
-                      $"Set-Content -Path '{pidFile}' -Value $p.Id; Write-Output done";
+                      $"Set-Content -Path '{pidFile}' -Value @($p.Id, $p.StartTime.ToUniversalTime().Ticks); Write-Output done";
         var watch = Stopwatch.StartNew();
         var run = Task.Run(() => ShellCommand.PowerShell.Run(command, [], TimeSpan.FromSeconds(8)));
         try
@@ -148,13 +148,50 @@ public class StatusLineBridgeTests
     {
         try
         {
-            if (!File.Exists(pidFile) || !int.TryParse(File.ReadAllText(pidFile).Trim(), out var pid)) return;
+            if (!File.Exists(pidFile)) return;
+            var identity = File.ReadAllLines(pidFile);
+            if (identity.Length != 2 || !int.TryParse(identity[0], out var pid)
+                || !long.TryParse(identity[1], out var startTicks)) return;
             using var child = Process.GetProcessById(pid);
+            // Retain the OS handle before checking identity so PID reuse cannot change the kill target.
+            _ = child.SafeHandle;
+            if (!string.Equals(child.ProcessName, "powershell", StringComparison.OrdinalIgnoreCase)
+                || child.StartTime.ToUniversalTime().Ticks != startTicks) return;
             child.Kill(entireProcessTree: true);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
         {
             // Already gone.
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Child_cleanup_requires_the_recorded_start_time(bool matches)
+    {
+        using var dir = new TempDir();
+        using var child = Process.Start(new ProcessStartInfo("powershell.exe")
+        {
+            ArgumentList = { "-NoProfile", "-Command", "Start-Sleep 60" },
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        })!;
+        try
+        {
+            var startTicks = child.StartTime.ToUniversalTime().Ticks;
+            var pidFile = dir.File("child.pid");
+            File.WriteAllLines(pidFile, [child.Id.ToString(), (matches ? startTicks : startTicks - 1).ToString()]);
+
+            KillChild(pidFile);
+
+            if (matches) Assert.True(child.WaitForExit(10_000), "The owned child was not stopped.");
+            else Assert.False(child.HasExited, "A different start time must not be killed.");
+        }
+        finally
+        {
+            if (!child.HasExited) child.Kill(entireProcessTree: true);
+            child.WaitForExit(10_000);
         }
     }
 

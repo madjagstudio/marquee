@@ -28,11 +28,49 @@ public static partial class ThemeSchema
             {
                 Default = Number(GraphParser.DefaultPoints), Min = 2, Max = GraphParser.MaxPoints,
             },
-            new("grid", SchemaKind.Block, "Horizontal lines at even steps of the scale, behind the data.") { Of = "graph.grid" },
+            new("format", SchemaKind.Format, "The value format for the scale's top and bottom endpoint labels: a composite format "
+                + "such as \"{0:0}%\" or \"{0:0}°\", or an existing helper such as bytes or duration. Left out, numbers use "
+                + "0.## (up to two decimals)."),
+            new("scale", SchemaKind.Block, "Optional endpoint labels and gridlines following min/max or the graph's auto range. "
+                + "Absent means no overlay; an empty mapping enables the defaults.")
+            {
+                Of = "graph.scale",
+            },
+            new("grid", SchemaKind.Block, "Horizontal lines behind the graph's data. Ignored while `scale` is enabled.") { Of = "graph.grid" },
         ])
     {
         ExactlyOneOf = ["source", "series"],
     };
+
+    static SchemaBlock GraphScaleBlock() => new("graph.scale", "scale", "Graph scale",
+        "Top and bottom values at the plotted range's edges and faint interior gridlines, shared by all series. "
+        + "An empty mapping enables labels and three gridlines. When enabled, `scale` replaces `grid`, including when "
+        + "`gridlines` is 0. Disabling `scale` keeps its settings and restores `grid`.",
+        [
+            new("enabled", SchemaKind.Boolean, "Show this overlay.")
+            {
+                Default = GraphParser.DefaultScaleEnabled ? "true" : "false",
+            },
+            new("labels", SchemaKind.Boolean, "Show both endpoint values using the graph's format, independently of gridlines.")
+            {
+                Default = GraphParser.DefaultScaleLabels ? "true" : "false",
+            },
+            new("gridlines", SchemaKind.Integer, "Exactly this many interior lines, splitting the height into N + 1 bands.")
+            {
+                Default = Number(GraphParser.DefaultScaleGridlines), Min = 0, Max = GraphParser.MaxGridLines,
+            },
+            new("color", SchemaKind.Color, "The one-theme-pixel-wide gridlines' color; label color belongs to label_style.")
+            {
+                Default = "#FFFFFF26",
+            },
+            new("label_style", SchemaKind.Style, "The endpoint letters: a named or inline style, defaulting to 12 px white text. "
+                + "Accepts the same letter-style keys as text spans, with extends allowed. Direct box/layout keys are errors; "
+                + "those inherited from named styles are stripped.")
+            {
+                StyleKeys = [.. SpanParser.TextKeys, "extends"],
+                StyleDefaults = new Dictionary<string, string> { ["size"] = "12" },
+            },
+        ]);
 
     static SchemaBlock GraphGridBlock() => new("graph.grid", "grid", "Graph grid",
         "Horizontal lines across a graph at even steps of its scale, over the track and under the data.",

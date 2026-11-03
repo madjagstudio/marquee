@@ -125,4 +125,7 @@ public sealed record SchemaKey(string Name, SchemaKind Kind, string Help)
     /// For a Style key that may set only some of a style's keys, such as a span's: the keys it may set, in
     /// ThemeSchema.Style's order. Empty when it may set any.
     public IReadOnlyList<string> StyleKeys { get; init; } = [];
+
+    /// Defaults specific to this nested style, overriding the general style defaults.
+    public IReadOnlyDictionary<string, string> StyleDefaults { get; init; } = new Dictionary<string, string>();
 }

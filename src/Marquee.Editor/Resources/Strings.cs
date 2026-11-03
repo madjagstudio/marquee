@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Resources;
+using Marquee.Core.Devices;
 
 namespace Marquee.Editor.Resources;
 
@@ -9,6 +10,28 @@ namespace Marquee.Editor.Resources;
 /// properties ({x:Static}).
 public static class Strings
 {
+    public static string ScreenMountVertical => Get(nameof(ScreenMountVertical));
+    public static string ScreenMountHorizontal => Get(nameof(ScreenMountHorizontal));
+    public static string SwitchScreenOrientationQuestion(string screen, string theme) =>
+        Format(nameof(SwitchScreenOrientationQuestion), screen, theme,
+            ScreenMount(theme));
+    static string ScreenMount(string theme)
+    {
+        if (!OrientationNames.TryParse(theme, out var orientation))
+            throw new ArgumentException("Not a known orientation", nameof(theme));
+        return orientation.IsPortrait() ? ScreenMountVertical : ScreenMountHorizontal;
+    }
+
+    public static string SwitchScreenOrientationSucceeded(string orientation) => Format(nameof(SwitchScreenOrientationSucceeded), orientation);
+    public static string SwitchScreenOrientationFailed(string reason) => Format(nameof(SwitchScreenOrientationFailed), reason);
+    public static string ScreenOrientationMismatchNote(string screen, string theme) =>
+        Format(nameof(ScreenOrientationMismatchNote), screen, theme,
+            ScreenMount(theme));
+    public static string SwitchScreenOrientation => Get(nameof(SwitchScreenOrientation));
+    public static string SwitchScreenOrientationTip => Get(nameof(SwitchScreenOrientationTip));
+
+    public static string ShowScale => Get(nameof(ShowScale));
+    public static string ShowScaleTip => Get(nameof(ShowScaleTip));
     public static string StartImport => Get(nameof(StartImport));
     public static string StartImportTip => Get(nameof(StartImportTip));
     public static string ImportBusy => Get(nameof(ImportBusy));
@@ -25,9 +48,15 @@ public static class Strings
     public static string ThemeImportCancel => Get(nameof(ThemeImportCancel));
     public static string ThemeImportNameBlocked => Get(nameof(ThemeImportNameBlocked));
     public static string ThemeSharingImportRunning => Get(nameof(ThemeSharingImportRunning));
+    public static string ThemeSharingAccessDenied => Get(nameof(ThemeSharingAccessDenied));
+    public static string ThemeSharingTemporarilyLocked => Get(nameof(ThemeSharingTemporarilyLocked));
     public static string ThemeImportRetainedBackup(string path) => Format(nameof(ThemeImportRetainedBackup), path);
     public static string ExportThemeMenu => Get(nameof(ExportThemeMenu));
     public static string ExportThemeTip => Get(nameof(ExportThemeTip));
+    public static string ExportThemeDraggingTip => Get(nameof(ExportThemeDraggingTip));
+    public static string ExportThemeBusyTip => Get(nameof(ExportThemeBusyTip));
+    public static string ExportThemePausedTip => Get(nameof(ExportThemePausedTip));
+    public static string ExportThemeReadOnlyTip => Get(nameof(ExportThemeReadOnlyTip));
     public static string ThemeExportSaveTitle => Get(nameof(ThemeExportSaveTitle));
     public static string ThemeZipFiles => Get(nameof(ThemeZipFiles));
     public static string ThemeExportProgress => Get(nameof(ThemeExportProgress));

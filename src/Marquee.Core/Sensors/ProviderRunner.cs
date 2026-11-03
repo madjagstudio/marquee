@@ -8,6 +8,9 @@ public interface ISensorProvider : IDisposable
     string Name { get; }
     TimeSpan Interval { get; }
 
+    /// Composite providers can manage backoff per child while keeping healthy children on their normal schedule.
+    bool BackoffOnFailure => true;
+
     /// Reads the source once and writes its keys. Throwing is fine: the runner logs it and retries with backoff,
     /// and the provider's keys go stale on their own through their ttl.
     void Poll(SensorStore store);
@@ -172,7 +175,7 @@ public sealed class ProviderRunner(SensorStore store, ILog log, TimeSpan? firstR
                         log.Error($"{running.Problem} Its values will go stale until it recovers.");
                     }
 
-                    wait = Backoff(_firstRetry, failures);
+                    wait = provider.BackoffOnFailure ? Backoff(_firstRetry, failures) : provider.Interval;
                 }
 
                 token.WaitHandle.WaitOne(wait < MinWait ? MinWait : wait);

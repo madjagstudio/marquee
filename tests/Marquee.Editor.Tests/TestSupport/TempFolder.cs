@@ -6,7 +6,7 @@ sealed class TempFolder : IDisposable
 {
     public TempFolder()
     {
-        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "marquee-shell-" + Guid.NewGuid().ToString("N")[..8]);
+        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "marquee-shell-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path);
     }
 

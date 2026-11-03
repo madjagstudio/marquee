@@ -171,6 +171,7 @@ public sealed partial class EditorSession : IDisposable
     {
         ThrowIfDisposed();
         if (Renderer is null || Theme is null) return null;
+        if (_backgroundPreview is { } background) return background.Render(Renderer, Theme.Spec, sensors, time);
         return _preview is { } preview
             ? preview.Render(Renderer, Theme.Spec.Widgets, sensors, time)
             : Renderer.Render(sensors, time);
@@ -183,6 +184,7 @@ public sealed partial class EditorSession : IDisposable
         if (_disposed) return;
         _disposed = true;
         _preview = null;
+        _backgroundPreview = null;
         Renderer?.Dispose();
         Theme?.Dispose();
         _cache.Dispose();
@@ -196,9 +198,7 @@ public sealed partial class EditorSession : IDisposable
     Loaded Load(LayoutDocument document)
     {
         LoadHook?.Invoke(document);
-        // The loader reads YAML, which would take a byte order mark for part of the first key.
-        var text = document.Text.StartsWith('\uFEFF') ? document.Text[1..] : document.Text;
-        var theme = ThemeLoader.Load(Folder, text, _cache);
+        var theme = ThemeLoader.Load(Folder, document.Text, _cache);
         try
         {
             return new Loaded(theme, WidgetTree.Build(document, theme.Spec));

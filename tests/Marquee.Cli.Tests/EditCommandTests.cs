@@ -13,7 +13,7 @@ public sealed class EditCommandTests : IDisposable
     /// Stands in for marquee.exe's folder, where the installer puts MarqueeEditor.exe, with a themes folder beside it as
     /// the installed examples have.
     readonly string _folder = Directory.CreateDirectory(
-        Path.Combine(Path.GetTempPath(), "marquee-edit-" + Guid.NewGuid().ToString("N")[..8])).FullName;
+        Path.Combine(Path.GetTempPath(), "marquee-edit-" + Guid.NewGuid().ToString("N"))).FullName;
 
     readonly List<ProcessStartInfo> _started = [];
 

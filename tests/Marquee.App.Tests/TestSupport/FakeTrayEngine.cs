@@ -26,6 +26,10 @@ sealed class FakeTrayEngine : ITrayEngine
 
     public IReadOnlyList<string> Problems { get; set; } = [];
 
+    public IReadOnlyList<string> MissingSensorProblems { get; set; } = [];
+
+    public IReadOnlyList<string> MissingSensorKeys { get; set; } = [];
+
     public bool IsElevated { get; set; } = true;
 
     public bool CheckForUpdates { get; set; } = true;

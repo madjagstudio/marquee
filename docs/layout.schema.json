@@ -1001,6 +1001,188 @@
       },
       "additionalProperties": false
     },
+    "graph.scale": {
+      "description": "Graph scale: Top and bottom values at the plotted range's edges and faint interior gridlines, shared by all series. An empty mapping enables labels and three gridlines. When enabled, `scale` replaces `grid`, including when `gridlines` is 0. Disabling `scale` keeps its settings and restores `grid`.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Show this overlay.",
+          "markdownDescription": "Show this overlay.",
+          "default": true
+        },
+        "labels": {
+          "type": "boolean",
+          "description": "Show both endpoint values using the graph's format, independently of gridlines.",
+          "markdownDescription": "Show both endpoint values using the graph's format, independently of gridlines.",
+          "default": true
+        },
+        "gridlines": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20,
+          "description": "Exactly this many interior lines, splitting the height into N + 1 bands. (0 to 20)",
+          "markdownDescription": "Exactly this many interior lines, splitting the height into N + 1 bands. (0 to 20)",
+          "default": 3
+        },
+        "color": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/color"
+            }
+          ],
+          "description": "The one-theme-pixel-wide gridlines' color; label color belongs to label_style.",
+          "markdownDescription": "The one-theme-pixel-wide gridlines' color; label color belongs to label_style.",
+          "default": "#FFFFFF26"
+        },
+        "label_style": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/graph.scale.label_style"
+            }
+          ],
+          "description": "The endpoint letters: a named or inline style, defaulting to 12 px white text. Accepts the same letter-style keys as text spans, with extends allowed. Direct box/layout keys are errors; those inherited from named styles are stripped.",
+          "markdownDescription": "The endpoint letters: a named or inline style, defaulting to 12 px white text. Accepts the same letter-style keys as text spans, with extends allowed. Direct box/layout keys are errors; those inherited from named styles are stripped."
+        }
+      },
+      "additionalProperties": false
+    },
+    "graph.scale.label_style": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "extends": {
+              "type": "string",
+              "description": "Another named style to start from; keys set here override it.",
+              "markdownDescription": "Another named style to start from; keys set here override it."
+            },
+            "font": {
+              "type": "string",
+              "description": "A font installed on this PC, by name, or a .ttf, .otf or .ttc file in the theme folder. Inter is built in. Characters the font lacks are drawn with a Windows font that has them: the right letters, but Arabic letters aren't joined yet, Arabic and Hebrew run left to right, and Indic marks aren't yet moved into place. Color emoji keep their own colors, and take no glow, shadow or outline.",
+              "markdownDescription": "A font installed on this PC, by name, or a .ttf, .otf or .ttc file in the theme folder. Inter is built in. Characters the font lacks are drawn with a Windows font that has them: the right letters, but Arabic letters aren't joined yet, Arabic and Hebrew run left to right, and Indic marks aren't yet moved into place. Color emoji keep their own colors, and take no glow, shadow or outline.",
+              "default": "Inter"
+            },
+            "size": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Text size. (px, 1 to 1000)",
+              "markdownDescription": "Text size. (px, 1 to 1000)",
+              "default": 12
+            },
+            "weight": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 900
+                },
+                {
+                  "enum": [
+                    "light",
+                    "normal",
+                    "medium",
+                    "semibold",
+                    "bold"
+                  ]
+                }
+              ],
+              "description": "How heavy text is: 100 to 900, or a name (light 300 to bold 700).",
+              "markdownDescription": "How heavy text is: 100 to 900, or a name (light 300 to bold 700).",
+              "default": "normal"
+            },
+            "color": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/color"
+                }
+              ],
+              "description": "The text's color, and the filled part of a bar, gauge or graph line when `fill` or `stroke` doesn't set one. A dial's needle and ticks, and a donut's slices, use it when they set no color of their own.",
+              "markdownDescription": "The text's color, and the filled part of a bar, gauge or graph line when `fill` or `stroke` doesn't set one. A dial's needle and ticks, and a donut's slices, use it when they set no color of their own.",
+              "default": "#FFFFFF"
+            },
+            "shadow": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/style.shadow"
+                }
+              ],
+              "description": "A shadow under text, a shape, a gauge's needle, a donut's slices, or an image or video widget's box.",
+              "markdownDescription": "A shadow under text, a shape, a gauge's needle, a donut's slices, or an image or video widget's box."
+            },
+            "glow": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/style.glow"
+                }
+              ],
+              "description": "A soft glow round text, a shape or a donut's slices.",
+              "markdownDescription": "A soft glow round text, a shape or a donut's slices."
+            },
+            "letter_spacing": {
+              "type": "number",
+              "minimum": -20,
+              "maximum": 100,
+              "description": "Space added between the characters of text; below 0 draws them closer. (px, -20 to 100)",
+              "markdownDescription": "Space added between the characters of text; below 0 draws them closer. (px, -20 to 100)",
+              "default": 0
+            },
+            "text_stroke": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/style.text_stroke"
+                }
+              ],
+              "description": "An outline round each letter, drawn behind the letters' fill.",
+              "markdownDescription": "An outline round each letter, drawn behind the letters' fill."
+            },
+            "text_fill": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/paint"
+                }
+              ],
+              "description": "The letters' color or gradient, in place of `color`, which keeps its other jobs. A span's or a rule's `color` doesn't change letters a `text_fill` paints: set `text_fill` there instead. A gradient spans the widget's box, so texts whose boxes line up share one.",
+              "markdownDescription": "The letters' color or gradient, in place of `color`, which keeps its other jobs. A span's or a rule's `color` doesn't change letters a `text_fill` paints: set `text_fill` there instead. A gradient spans the widget's box, so texts whose boxes line up share one."
+            },
+            "italic": {
+              "type": "boolean",
+              "description": "Slanted letters: the font's italic face when an installed font has one, otherwise the letters slanted.",
+              "markdownDescription": "Slanted letters: the font's italic face when an installed font has one, otherwise the letters slanted.",
+              "default": false
+            },
+            "underline": {
+              "type": "boolean",
+              "description": "A line under the text, as long as the text, in the letters' color.",
+              "markdownDescription": "A line under the text, as long as the text, in the letters' color.",
+              "default": false
+            },
+            "strike": {
+              "type": "boolean",
+              "description": "A line through the text, as long as the text, in the letters' color.",
+              "markdownDescription": "A line through the text, as long as the text, in the letters' color.",
+              "default": false
+            },
+            "case": {
+              "enum": [
+                "upper",
+                "lower",
+                "title",
+                "none"
+              ],
+              "description": "Changes the text's case once its placeholders are filled in, by the rules of the PC's regional format: `title` capitalises the first letter of every word, am and pm included, and leaves the rest as written.",
+              "markdownDescription": "Changes the text's case once its placeholders are filled in, by the rules of the PC's regional format: `title` capitalises the first letter of every word, am and pm included, and leaves the rest as written.",
+              "default": "none"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
     "graph.series": {
       "description": "Graph series: One sensor on a graph with several. Its style is layered over the graph's, so the graph can set the line width once and each series its color; box keys such as `track`, `radius` and `opacity` stay the graph's.",
       "type": "object",
@@ -1170,7 +1352,7 @@
       "additionalProperties": false
     },
     "layer": {
-      "description": "Each entry of `background:` is one layer, chosen by which of `fill`, `image`, `shader` or `video` it has. Layers cover the whole canvas and are drawn in order, the first at the bottom.",
+      "description": "Each entry of `background:` is one layer, chosen by which of `fill`, `image`, `shader` or `video` it has. Layers are drawn in order, the first at the bottom. Each layer has an optional box, defaulting to the whole canvas. Images and videos fit within the unrotated box; its content and box rotate together. Geometry also applies to fills and shaders.",
       "type": "object",
       "oneOf": [
         {
@@ -1199,6 +1381,40 @@
           ],
           "description": "The color or gradient.",
           "markdownDescription": "The color or gradient."
+        },
+        "at": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "The unrotated top-left in theme pixels, relative to the canvas. Negative and fractional positions are supported. (px)",
+          "markdownDescription": "The unrotated top-left in theme pixels, relative to the canvas. Negative and fractional positions are supported. (px)",
+          "default": [
+            0,
+            0
+          ]
+        },
+        "size": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 8192
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "The layer box's width and height. Omit for the current canvas's full width and height, even when `at` is supplied; the default follows canvas orientation changes. Independent of `at`. (px, 1 to 8192)",
+          "markdownDescription": "The layer box's width and height. Omit for the current canvas's full width and height, even when `at` is supplied; the default follows canvas orientation changes. Independent of `at`. (px, 1 to 8192)"
+        },
+        "rotate": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360,
+          "description": "Turns the layer clockwise about the resolved box's centre. (degrees, -360 to 360)",
+          "markdownDescription": "Turns the layer clockwise about the resolved box's centre. (degrees, -360 to 360)",
+          "default": 0
         },
         "opacity": {
           "type": "number",
@@ -1270,6 +1486,40 @@
           "markdownDescription": "How the picture fills its box: cover crops to fill it, contain fits inside it, stretch distorts to fill it, and none keeps its own size, centred.",
           "default": "cover"
         },
+        "at": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "The unrotated top-left in theme pixels, relative to the canvas. Negative and fractional positions are supported. (px)",
+          "markdownDescription": "The unrotated top-left in theme pixels, relative to the canvas. Negative and fractional positions are supported. (px)",
+          "default": [
+            0,
+            0
+          ]
+        },
+        "size": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 8192
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "The layer box's width and height. Omit for the current canvas's full width and height, even when `at` is supplied; the default follows canvas orientation changes. Independent of `at`. (px, 1 to 8192)",
+          "markdownDescription": "The layer box's width and height. Omit for the current canvas's full width and height, even when `at` is supplied; the default follows canvas orientation changes. Independent of `at`. (px, 1 to 8192)"
+        },
+        "rotate": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360,
+          "description": "Turns the layer clockwise about the resolved box's centre. (degrees, -360 to 360)",
+          "markdownDescription": "Turns the layer clockwise about the resolved box's centre. (degrees, -360 to 360)",
+          "default": 0
+        },
         "opacity": {
           "type": "number",
           "minimum": 0,
@@ -1321,7 +1571,7 @@
       "additionalProperties": false
     },
     "layer.shader": {
-      "description": "Shader layer: An SkSL shader that paints the canvas each frame. Marquee sets its `time`, `day` and `resolution` uniforms.",
+      "description": "Shader layer: An SkSL shader that paints the layer box each frame. Marquee sets its `time`, `day` and `resolution` uniforms.",
       "type": "object",
       "properties": {
         "shader": {
@@ -1370,9 +1620,43 @@
           "type": "number",
           "minimum": 0.1,
           "maximum": 1,
-          "description": "Renders the shader at this fraction of the canvas size and stretches it up, which costs far less. (fraction, 0.1 to 1)",
-          "markdownDescription": "Renders the shader at this fraction of the canvas size and stretches it up, which costs far less. (fraction, 0.1 to 1)",
+          "description": "Renders the shader at this fraction of the layer box size and stretches it up, which costs far less. (fraction, 0.1 to 1)",
+          "markdownDescription": "Renders the shader at this fraction of the layer box size and stretches it up, which costs far less. (fraction, 0.1 to 1)",
           "default": 1
+        },
+        "at": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "The unrotated top-left in theme pixels, relative to the canvas. Negative and fractional positions are supported. (px)",
+          "markdownDescription": "The unrotated top-left in theme pixels, relative to the canvas. Negative and fractional positions are supported. (px)",
+          "default": [
+            0,
+            0
+          ]
+        },
+        "size": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 8192
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "The layer box's width and height. Omit for the current canvas's full width and height, even when `at` is supplied; the default follows canvas orientation changes. Independent of `at`. (px, 1 to 8192)",
+          "markdownDescription": "The layer box's width and height. Omit for the current canvas's full width and height, even when `at` is supplied; the default follows canvas orientation changes. Independent of `at`. (px, 1 to 8192)"
+        },
+        "rotate": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360,
+          "description": "Turns the layer clockwise about the resolved box's centre. (degrees, -360 to 360)",
+          "markdownDescription": "Turns the layer clockwise about the resolved box's centre. (degrees, -360 to 360)",
+          "default": 0
         },
         "opacity": {
           "type": "number",
@@ -1444,6 +1728,40 @@
           "description": "How the picture fills its box: cover crops to fill it, contain fits inside it, stretch distorts to fill it, and none keeps its own size, centred.",
           "markdownDescription": "How the picture fills its box: cover crops to fill it, contain fits inside it, stretch distorts to fill it, and none keeps its own size, centred.",
           "default": "cover"
+        },
+        "at": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "The unrotated top-left in theme pixels, relative to the canvas. Negative and fractional positions are supported. (px)",
+          "markdownDescription": "The unrotated top-left in theme pixels, relative to the canvas. Negative and fractional positions are supported. (px)",
+          "default": [
+            0,
+            0
+          ]
+        },
+        "size": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 8192
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "The layer box's width and height. Omit for the current canvas's full width and height, even when `at` is supplied; the default follows canvas orientation changes. Independent of `at`. (px, 1 to 8192)",
+          "markdownDescription": "The layer box's width and height. Omit for the current canvas's full width and height, even when `at` is supplied; the default follows canvas orientation changes. Independent of `at`. (px, 1 to 8192)"
+        },
+        "rotate": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360,
+          "description": "Turns the layer clockwise about the resolved box's centre. (degrees, -360 to 360)",
+          "markdownDescription": "Turns the layer clockwise about the resolved box's centre. (degrees, -360 to 360)",
+          "default": 0
         },
         "opacity": {
           "type": "number",
@@ -2254,14 +2572,28 @@
           "markdownDescription": "How many recent values span the width, one per sensor update. (2 to 600)",
           "default": 60
         },
+        "format": {
+          "type": "string",
+          "description": "The value format for the scale's top and bottom endpoint labels: a composite format such as \"{0:0}%\" or \"{0:0}°\", or an existing helper such as bytes or duration. Left out, numbers use 0.## (up to two decimals).",
+          "markdownDescription": "The value format for the scale's top and bottom endpoint labels: a composite format such as \"{0:0}%\" or \"{0:0}°\", or an existing helper such as bytes or duration. Left out, numbers use 0.## (up to two decimals)."
+        },
+        "scale": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/graph.scale"
+            }
+          ],
+          "description": "Optional endpoint labels and gridlines following min/max or the graph's auto range. Absent means no overlay; an empty mapping enables the defaults.",
+          "markdownDescription": "Optional endpoint labels and gridlines following min/max or the graph's auto range. Absent means no overlay; an empty mapping enables the defaults."
+        },
         "grid": {
           "allOf": [
             {
               "$ref": "#/definitions/graph.grid"
             }
           ],
-          "description": "Horizontal lines at even steps of the scale, behind the data.",
-          "markdownDescription": "Horizontal lines at even steps of the scale, behind the data."
+          "description": "Horizontal lines behind the graph's data. Ignored while `scale` is enabled.",
+          "markdownDescription": "Horizontal lines behind the graph's data. Ignored while `scale` is enabled."
         }
       },
       "required": [

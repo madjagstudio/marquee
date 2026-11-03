@@ -53,27 +53,22 @@ sealed class FallbackText : IDisposable
     public float Width(float spacing) =>
         Pieces.Sum(p => p.Font.MeasureText(p.Text)) + spacing * Math.Max(0, Pieces.Sum(p => p.Font.CountGlyphs(p.Text)) - 1);
 
-    /// The box round the line's ink, from its baseline origin, with `spacing` between its characters, as TextPainter.Ink
-    /// measures a line in one font: each piece's ink where the piece starts, and the last piece's spacing at the right.
+    /// Union each piece's positioned glyph ink, including tracking across font boundaries.
     public SKRect Ink(float spacing)
     {
         var ink = SKRect.Empty;
-        var (pen, glyphs, last) = (0f, 0, 0);
+        var (pen, glyphs) = (0f, 0);
         foreach (var piece in Pieces)
         {
-            var advance = piece.Font.MeasureText(piece.Text, out var bounds);
+            var bounds = TextPainter.GlyphInk(piece.Font, piece.Text, spacing);
             if (!bounds.IsEmpty)
             {
                 bounds.Offset(pen + glyphs * spacing, 0);
                 ink = ink.IsEmpty ? bounds : SKRect.Union(ink, bounds);
             }
-
-            last = piece.Font.CountGlyphs(piece.Text);
-            pen += advance;
-            glyphs += last;
+            pen += piece.Font.MeasureText(piece.Text);
+            glyphs += piece.Font.CountGlyphs(piece.Text);
         }
-
-        ink.Right += spacing * Math.Max(0, last - 1);
         return ink;
     }
 

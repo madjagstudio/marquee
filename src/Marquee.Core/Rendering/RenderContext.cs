@@ -33,6 +33,14 @@ sealed class RenderContext(SKCanvas canvas, SensorSnapshot sensors, TimeSpan tim
     /// The theme's widget that `widget` stands in for, or `widget` itself: what its clip and smoothing are found by.
     public WidgetSpec Original(WidgetSpec widget) => StandIns.GetValueOrDefault(widget, widget);
 
+    /// Drawn background copies mapped by reference to the layers that own their loaded assets.
+    public IReadOnlyDictionary<BackgroundLayer, BackgroundLayer> BackgroundStandIns { get; init; } = NoBackgroundStandIns;
+
+    public static IReadOnlyDictionary<BackgroundLayer, BackgroundLayer> NoBackgroundStandIns { get; } =
+        new Dictionary<BackgroundLayer, BackgroundLayer>(ReferenceEqualityComparer.Instance);
+
+    public BackgroundLayer Original(BackgroundLayer layer) => BackgroundStandIns.GetValueOrDefault(layer, layer);
+
     /// The number to display for a widget this frame, eased if the widget has `smooth`.
     public double Smoothed(WidgetSpec widget, double target)
     {
@@ -46,6 +54,7 @@ sealed class RenderContext(SKCanvas canvas, SensorSnapshot sensors, TimeSpan tim
     /// A reusable offscreen surface for a scaled shader layer. The renderer owns and disposes these.
     public SKSurface ShaderSurface(ShaderLayer layer, int width, int height)
     {
+        layer = (ShaderLayer)Original(layer);
         if (shaderSurfaces.TryGetValue(layer, out var surface))
         {
             var bounds = surface.Canvas.DeviceClipBounds;

@@ -58,7 +58,8 @@ public static class NumericDisplay
         return false;
     }
 
-    /// Write the expression with the selected scale.
+    /// Supply the BaseSource returned by ReadSource, not an already-scaled expression;
+    /// the selected Scale is applied to that base exactly once.
     public static string WriteSource(DisplaySource source)
     {
         Expression.Parse(source.BaseSource);

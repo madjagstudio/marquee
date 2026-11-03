@@ -141,7 +141,7 @@ static class JsonSchemaWriter
             {
                 ["type"] = "object",
                 ["properties"] = new JsonObject(ThemeSchema.Style.Keys.Where(k => key.StyleKeys.Contains(k.Name))
-                    .Select(k => KeyValuePair.Create(k.Name, (JsonNode?)Value(k)))),
+                    .Select(k => KeyValuePair.Create(k.Name, (JsonNode?)Value(k with { Default = key.StyleDefaults.GetValueOrDefault(k.Name) ?? k.Default })))),
                 ["additionalProperties"] = false,
             }),
     };
@@ -187,7 +187,7 @@ static class JsonSchemaWriter
         SchemaKind.String when key.MaxLength is { } length => Bounded(Plain(SchemaKind.String), null, length, maxKey: "maxLength"),
         SchemaKind.ThemeFile when key.FileTypes.Count > 0 => new JsonObject { ["type"] = "string", ["pattern"] = Extensions(key.FileTypes) },
         // A shape's size may be 0 one way, for a line: the lowest Min of any form, which MinFor raises in the others.
-        SchemaKind.Size when (key.MinFor?.Min ?? key.Min) is { } min => Pair(new JsonObject { ["type"] = "number", ["minimum"] = Number(min) }),
+        SchemaKind.Size => Pair(Bounded(new JsonObject { ["type"] = "number" }, key.MinFor?.Min ?? key.Min ?? 1, key.Max)),
         SchemaKind.Block => Ref(key.Of!),
         SchemaKind.List => Bounded(new JsonObject
         {
@@ -253,7 +253,7 @@ static class JsonSchemaWriter
         SchemaKind.Number or SchemaKind.Integer => Number(double.Parse(value, CultureInfo.InvariantCulture)),
         SchemaKind.Boolean => JsonValue.Create(value == "true"),
         // Written in YAML's flow form, `[0.5, 0.5]`, which is also JSON.
-        SchemaKind.List => JsonNode.Parse(value)!,
+        SchemaKind.List or SchemaKind.Point or SchemaKind.Size => JsonNode.Parse(value)!,
         _ => JsonValue.Create(value),
     };
 

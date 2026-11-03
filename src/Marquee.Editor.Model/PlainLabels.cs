@@ -4,7 +4,7 @@ using Marquee.Core.Themes.Schema;
 
 namespace Marquee.Editor.Model;
 
-public enum PlainSection { Basics, Text, FillAndBorder, Effects, Position, Motion, WhatItShows }
+public enum PlainSection { Basics, Text, FillAndBorder, Effects, Position, Motion, WhatItShows, ScaleAndGridlines }
 
 // Slider bounds are in schema units; Minimum is a UI floor, never a validation rule for typed values.
 // A size's catalog maximum is capped to the current canvas axis by the property editor.
@@ -14,8 +14,6 @@ public sealed record PlainLabel(string Label, PlainSection Section, string Toolt
 /// Plain words for the schema, shared by every properties panel.
 public static class PlainLabels
 {
-    static string Text(string key) => ModuleText.Get(key);
-
     static readonly FrozenDictionary<(string Block, string Key), Words> Definitions = Define();
     static readonly Lazy<FrozenDictionary<(string Owner, string Path), PlainLabel>> Catalog = new(Build);
     static readonly Regex ItemIndex = new(@"\[[0-9]+\]", RegexOptions.CultureInvariant);
@@ -119,7 +117,8 @@ public static class PlainLabels
         else if (key.Of is { } of && of != ThemeSchema.Widgets.Id)
         {
             var childPath = key.Kind == SchemaKind.List ? path + "[0]" : path;
-            var childPrefix = key.Kind == SchemaKind.List ? $"{prefix}{label}: " : prefix;
+            // The scale has its own lettering and grid, alongside the graph's style and legacy grid.
+            var childPrefix = key.Kind == SchemaKind.List || of == "graph.scale" ? $"{prefix}{label}: " : prefix;
             if (ThemeSchema.Block(of) is { } children)
                 foreach (var child in children.Keys)
                     foreach (var entry in WalkKey(owner, of, child, $"{childPath}.{child.Name}", childPrefix)) yield return entry;
@@ -156,6 +155,9 @@ public static class PlainLabels
         Add("widget.common layer.common", "hidden", "Hide", position, "Keeps this item off the screen without removing it from the theme.");
         Add("widget.common", "locked", "Lock", position, "Prevents moving or resizing this widget with the mouse.");
         Add("layer.common", "locked", "Lock", position, "Prevents editing this background layer.");
+        Add("layer.common", "at", ModuleText.Get("Position"), position, "Places the unrotated top-left corner relative to the canvas; defaults to its origin.", -1920, 1920);
+        Add("layer.common", "size", ModuleText.Get("Size"), position, "Sets the layer box's width and height; omitted dimensions follow the full canvas size, even when positioned.", 8, 1920);
+        Add("layer.common", "rotate", ModuleText.Get("Rotation"), position, "Turns the layer and its contents clockwise around the box's centre.", -180, 180);
         Add("widget.common layer.common", "name", "Name in layers", position, "Sets the name shown for this item in the editor's layers list.");
 
         Add("widget.text", "text", "Text", shows, "Sets the words to show, with placeholders for live readings or the clock.");
@@ -191,6 +193,13 @@ public static class PlainLabels
         Add("widget.graph", "max", "Scale top", shows, "Sets the top of the graph's scale, or leaves it to fit the readings.", 1, 200);
         Add("widget.graph", "points", "History length", shows, "Sets how many recent sensor readings fit across the graph.", 2, 200);
         Add("widget.graph", "grid", "Grid lines", fill, "Adds evenly spaced horizontal lines behind the readings.");
+        Add("widget.graph", "format", ModuleText.Get("GraphScaleFormat"), PlainSection.ScaleAndGridlines, ModuleText.Get("GraphScaleFormatTip"));
+        Add("widget.graph", "scale", ModuleText.Get("ScaleAndGridlines"), PlainSection.ScaleAndGridlines, ModuleText.Get("GraphScaleTip"));
+        Add("graph.scale", "enabled", ModuleText.Get("ShowScale"), PlainSection.ScaleAndGridlines, ModuleText.Get("ShowScaleTip"));
+        Add("graph.scale", "labels", ModuleText.Get("GraphScaleLabels"), PlainSection.ScaleAndGridlines, ModuleText.Get("GraphScaleLabelsTip"));
+        Add("graph.scale", "gridlines", ModuleText.Get("GraphScaleCount"), PlainSection.ScaleAndGridlines, ModuleText.Get("GraphScaleCountTip"), 0, 20);
+        Add("graph.scale", "color", ModuleText.Get("GraphScaleColor"), PlainSection.ScaleAndGridlines, ModuleText.Get("GraphScaleColorTip"));
+        Add("graph.scale", "label_style", ModuleText.Get("GraphScaleLabelStyle"), PlainSection.ScaleAndGridlines, ModuleText.Get("GraphScaleLabelStyleTip"));
         Add("graph.grid", "lines", "Grid line count", fill, "Sets how many horizontal lines divide the graph's height.", 1, 20);
         Add("graph.grid", "color", "Grid colour", fill, "Sets the colour of the graph's horizontal lines.");
         Add("graph.grid", "width", "Grid line thickness", fill, "Sets the width of the grid lines, with zero hiding them.", 0, 8);
@@ -212,10 +221,11 @@ public static class PlainLabels
         Add("widget.shape", "shape", "Shape form", fill, "Chooses a rectangle, ellipse, line or arc.");
         Add("widget.group", "children", "Widgets in group", position, "Holds the widgets drawn inside this group, in drawing order.");
 
-        Add("layer.common style", "opacity", Text("WidgetOpacity"), effects, Text("WidgetOpacityTip"), 0, 1);
+        Add("layer.common style", "opacity", ModuleText.Get("WidgetOpacity"), effects,
+            ModuleText.Get("WidgetOpacityTip"), 0, 1);
         Add("layer.common style", "blend", "Blend with what's behind", effects, "Chooses how this item's colours mix with the content beneath it.");
-        Add("layer.fill", "fill", "Background fill", fill, "Paints the canvas with a colour or gradient.");
-        Add("layer.image", "image", "Background image", shows, "Chooses a picture from the theme folder to cover the canvas.");
+        Add("layer.fill", "fill", "Background fill", fill, "Paints the layer box with a colour or gradient.");
+        Add("layer.image", "image", "Background image", shows, "Chooses a picture from the theme folder to fit within the layer box.");
         Add("layer.video", "video", "Background video", shows, "Chooses a clip from the theme folder to loop behind the widgets.");
         Add("layer.shader", "shader", "Background shader", shows, "Chooses a shader file that paints an animated background.");
         Add("layer.shader", "uniforms", "Shader inputs", shows, "Feeds numbers or sensor calculations into the shader's custom inputs.");

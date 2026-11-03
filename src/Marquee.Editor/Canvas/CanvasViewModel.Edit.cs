@@ -16,7 +16,8 @@ public sealed partial class CanvasViewModel
     public bool HasCopiedStyle => _styles.Style is not null;
 
     /// The clipboard holds widgets the editor copied, or wrote as layout.yaml writes them.
-    public bool CanPaste => _clipboard.GetText() is { } text && WidgetClipboard.Items(text) is not null;
+    public bool CanPaste => Session?.SelectedLayer is null
+        && _clipboard.GetText() is { } text && WidgetClipboard.Items(text) is not null;
 
     /// Ctrl+C: the selected widgets' YAML onto the clipboard.
     public void CopySelection()
@@ -35,6 +36,7 @@ public sealed partial class CanvasViewModel
     /// Ctrl+V: the clipboard's widgets, 20 px down and right, into the group being worked in.
     public void Paste()
     {
+        if (Session?.SelectedLayer is not null) return;
         if (_clipboard.GetText() is { } text && WidgetClipboard.Items(text) is not null) _run(new PasteWidgets(text, _group));
     }
 
@@ -42,7 +44,30 @@ public sealed partial class CanvasViewModel
     public void DuplicateSelection() => OnSelection(selection => new DuplicateWidgets(selection));
 
     /// Del.
-    public void DeleteSelection() => OnSelection(selection => new DeleteWidgets(selection));
+    public void DeleteSelection()
+    {
+        if (Session?.SelectedLayer is { } layer)
+        {
+            if (CanEdit && Backgrounds()?.Find(layer) is { Locked: false, IsEditable: true }) _run(new RemoveLayer(layer));
+            return;
+        }
+        OnSelection(selection => new DeleteWidgets(selection));
+    }
+
+    void NudgeBackground(ArrowKey arrow, bool shift)
+    {
+        if (!CanEdit || Session?.SelectedLayer is not { } path
+            || Backgrounds()?.Find(path) is not { Hidden: false, Locked: false, IsEditable: true } layer) return;
+        var distance = shift ? NudgeWidgets.ShiftStep : NudgeWidgets.Step;
+        var bounds = layer.Bounds;
+        bounds.Offset(arrow == ArrowKey.Left ? -distance : arrow == ArrowKey.Right ? distance : 0,
+            arrow == ArrowKey.Up ? -distance : arrow == ArrowKey.Down ? distance : 0);
+        _run(new PlaceBackgroundLayer(new BackgroundPlacement(path, bounds, layer.Rotate))
+        {
+            Description = "Nudge",
+            MergeKey = $"Nudge {path}",
+        });
+    }
 
     /// Ctrl+G.
     public void GroupSelection() => OnSelection(selection => new GroupWidgets(selection));

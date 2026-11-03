@@ -3,7 +3,7 @@ namespace Marquee.Editor.Model;
 public enum ThemeSharingFailure
 {
     InvalidName, AlreadyExists, InUse, UnsafePath, Elevated,
-    InvalidTheme, Io, RecoveryRequired, ImportRunning
+    InvalidTheme, Io, RecoveryRequired, ImportRunning, AccessDenied, TemporarilyLocked
 }
 
 /// A sharing operation that could not complete. Presentation layers translate Failure; Detail is supporting data.

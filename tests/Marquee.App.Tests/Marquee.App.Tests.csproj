@@ -16,4 +16,7 @@
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\TestSupport\TestKernelNames.cs" Link="TestSupport\TestKernelNames.cs" />
+  </ItemGroup>
 </Project>

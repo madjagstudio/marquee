@@ -1,7 +1,7 @@
 using System.Windows.Input;
 using System.Windows;
+using Marquee.Core.Config;
 using Marquee.Core.Devices;
-using Marquee.Core.Logging;
 using Marquee.Host;
 using Marquee.Core.Themes;
 using Marquee.Core.Themes.Editing;
@@ -43,6 +43,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Layers = new LayersViewModel(Run, Canvas, Report, AddBackground, DeleteSelection);
         Styles = new StylesViewModel(Run, Canvas, Report);
         Properties = new PropertiesViewModel(Run, Report, Canvas, environment.Dialogs, ChangeOrientation, ChangeBackgroundKind, environment.ConfigFile);
+        Properties.SwitchScreenOrientationCommand = new RelayCommand(
+            OfferScreenOrientationSwitch,
+            () => Properties.HasScreenOrientationMismatch);
         TestValues = new TestValuesViewModel();
         InitializeCommands();
         Attach(workspace);
@@ -83,17 +86,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         set { if (IsLayersOpen) Set(ref _leftPanelWidth, value); }
     }
 
-    Marquee.Core.Devices.Orientation _screenOrientation;
+    Marquee.Core.Devices.Orientation? _screenOrientation;
     bool ThemeIsPortrait => _workspace?.Session.Theme?.Spec.Canvas.Orientation == ThemeOrientation.Portrait;
-    public string ScreenTag => Strings.ScreenTag(_screenOrientation.Name(), _screenOrientation.CanvasSize().Width, _screenOrientation.CanvasSize().Height);
-    public bool ScreenMismatch => _screenOrientation.IsPortrait() != ThemeIsPortrait;
+    public string ScreenTag => _screenOrientation is { } screen
+        ? Strings.ScreenTag(screen.Name(), screen.CanvasSize().Width, screen.CanvasSize().Height) : "";
+    public bool ScreenMismatch => _workspace?.Session is { IsPaused: false, Theme: not null }
+        && _screenOrientation is { } screen && screen.IsPortrait() != ThemeIsPortrait;
     public string ScreenToolTip => ScreenMismatch
-        ? Strings.ScreenMismatchTip(ThemeIsPortrait ? "portrait" : "landscape", _screenOrientation.IsPortrait() ? "portrait" : "landscape")
+        ? Strings.ScreenMismatchTip(ThemeIsPortrait ? "portrait" : "landscape", _screenOrientation!.Value.Name())
         : Strings.ScreenOrientationTip;
 
     public void RefreshScreen()
     {
-        _screenOrientation = ConfigFile.Load(_environment.ConfigFile, NullLog.Instance).Orientation ?? Marquee.Core.Devices.Orientation.Landscape;
+        try
+        {
+            _screenOrientation = ConfigFile.Read(_environment.ConfigFile).Orientation ?? Marquee.Core.Devices.Orientation.Landscape;
+        }
+        catch (Exception ex) when (ex is ConfigException or IOException or UnauthorizedAccessException)
+        {
+            // Defaults apply only to missing settings, not to settings we could not read.
+            _screenOrientation = null;
+        }
+        Properties.SetScreenOrientation(_screenOrientation);
         Raise(nameof(ScreenTag));
         Raise(nameof(ScreenMismatch));
         Raise(nameof(ScreenToolTip));
@@ -187,10 +201,37 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     bool ChangeOrientation(string orientation)
     {
         if (!Properties.CanEdit || _environment.Dialogs.AskRearrange(orientation) is not { } rearrange) return false;
+        var wasPortrait = ThemeIsPortrait;
         if (!Run(new SetOrientation(orientation, rearrange))) return false;
         if (rearrange && SetOrientation.PartlyOffCanvas(_workspace!.Session) is var count && count > 0)
             Report(Strings.PartlyOffCanvas(count));
+        if (ThemeIsPortrait != wasPortrait) OfferScreenOrientationSwitch();
         return true;
+    }
+
+    void OfferScreenOrientationSwitch()
+    {
+        if (_workspace?.Session is not { IsPaused: false, Theme: not null }) return;
+        RefreshScreen();
+        if (!ScreenMismatch) return;
+        var screen = _screenOrientation!.Value.Name();
+        var target = ThemeIsPortrait ? "portrait" : "landscape";
+        if (!_environment.Dialogs.AskSwitchScreenOrientation(screen, target)) return;
+        try
+        {
+            ConfigEditor.SetInFile(_environment.ConfigFile, "orientation", target);
+            var confirmation = Strings.SwitchScreenOrientationSucceeded(target);
+            Report(Message is { } previous ? $"{confirmation} {previous}" : confirmation);
+        }
+        catch (Exception ex) when (ex is ConfigException or IOException or UnauthorizedAccessException)
+        {
+            // Keep any earlier warning (for example, widgets left off canvas) in the status bar.
+            _environment.Dialogs.ShowError(Strings.SwitchScreenOrientationFailed(ex.Message));
+        }
+        finally
+        {
+            RefreshScreen();
+        }
     }
 
     void AddBackground(LayerKindChoice kind)

@@ -143,7 +143,7 @@ public class BackgroundCommandTests
     [InlineData(LayerKindChoice.Shader)]
     public void Switching_from_shader_resets_content_and_keeps_common_text(LayerKindChoice kind)
     {
-        const string common = "    name: 'Sky' # keep name\r\n    opacity: 0.50\r\n    blend: screen\r\n    hidden: false\r\n    locked: false\r\n";
+        const string common = "    name: 'Sky' # keep name\r\n    at: [-12.5, 8]\r\n    size: [120, 80]\r\n    rotate: 30\r\n    opacity: 0.50\r\n    blend: screen\r\n    hidden: false\r\n    locked: false\r\n";
         const string layout = "canvas: { orientation: landscape }\r\n# sky\r\nbackground:\r\n" +
             "  - shader: shaders/old.sksl\r\n    uniforms: { strength: 0.5 }\r\n    scale: 0.25\r\n" + common + "widgets: []\r\n";
         using var theme = TempTheme.With(layout);
@@ -256,7 +256,8 @@ public class BackgroundCommandTests
         using var theme = TempTheme.With(layout);
         using var session = theme.Open();
         var layer = YamlPath.Parse(path);
-        EditorCommand[] commands = [new RemoveLayer(layer), new MoveLayer(layer, 0), new ChangeLayerKind(layer, LayerKindChoice.Fill, null)];
+        EditorCommand[] commands = [new RemoveLayer(layer), new MoveLayer(layer, 0), new ChangeLayerKind(layer, LayerKindChoice.Fill, null),
+            new PlaceBackgroundLayer(new(layer, SkiaSharp.SKRect.Create(100, 80), 0))];
 
         foreach (var command in commands)
         {
@@ -291,6 +292,33 @@ public class BackgroundCommandTests
         for (var i = 0; i < 4; i++) Assert.True(session.Undo());
         Assert.Equal(before, session.Document.Text);
         Assert.False(session.CanUndo);
+    }
+
+    [Fact]
+    public void Geometry_survives_kind_changes_and_follows_the_layer_when_reordered()
+    {
+        const string yaml = "canvas: { orientation: landscape }\nbackground:\n" +
+            "  - { fill: '#123456', at: [-12.5, 8], size: [120, 80], rotate: 30 }\n" +
+            "  - { fill: '#654321' }\n";
+        var document = LayoutDocument.Open(yaml);
+        var first = YamlPath.Parse("background[0]");
+        var second = YamlPath.Parse("background[1]");
+        var canvas = new SkiaSharp.SKSizeI(1920, 480);
+        var before = BackgroundGeometry.Build(document,
+            Marquee.Core.Themes.Parsing.LayoutParser.Parse(document.Text).Background, canvas).Find(first)!;
+
+        // Command + parser tests need no media files or renderer.
+        var changed = new ChangeLayerKind(first, LayerKindChoice.Video, "clips/sky.mp4")
+            .Run(new CommandContext(document, WidgetTree.Empty, [first], canvas)).Document;
+        var moved = new MoveLayer(first, 1).Run(new CommandContext(changed, WidgetTree.Empty, [first], canvas));
+        var geometry = BackgroundGeometry.Build(moved.Document,
+            Marquee.Core.Themes.Parsing.LayoutParser.Parse(moved.Document.Text).Background, canvas);
+        var after = geometry.Find(second)!;
+        Assert.IsType<VideoLayer>(after.Spec);
+        Assert.Equal(before.Bounds, after.Bounds);
+        Assert.Equal(before.Rotate, after.Rotate);
+        Assert.Equal([second], moved.Selection);
+        Assert.Equal(SkiaSharp.SKRect.Create(1920, 480), geometry.Find(first)!.Bounds);
     }
 
     static string AssetPath(LayerKindChoice kind) => kind switch

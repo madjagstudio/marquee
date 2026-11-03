@@ -60,8 +60,18 @@
         <!-- The window bar; the secondary toolbar keeps all editing commands within reach. -->
         <Border DockPanel.Dock="Top" Background="{StaticResource Window}" BorderBrush="{StaticResource RedDeep}" BorderThickness="0,0,0,1" Padding="6,4">
             <StackPanel>
-                <WrapPanel>
-                    <Menu DockPanel.Dock="Left" IsMainMenu="False" Background="{StaticResource Clear}" VerticalAlignment="Center">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Menu Grid.Column="0" DockPanel.Dock="Left" IsMainMenu="False" Background="{StaticResource Clear}" VerticalAlignment="Center">
                         <MenuItem x:Name="ThemeMenu" SubmenuOpened="OnThemeMenuOpened" ToolTip="{x:Static res:Strings.ThemePickerTip}">
                             <MenuItem.Header>
                                 <TextBlock Text="{Binding ThemeHeading}" FontFamily="{StaticResource HeadFont}" FontSize="20" FontWeight="SemiBold" MaxWidth="220" TextTrimming="CharacterEllipsis" />
@@ -69,18 +79,23 @@
                             <MenuItem IsEnabled="False" ToolTip="{x:Static res:Strings.ThemePickerTip}" />
                         </MenuItem>
                     </Menu>
-                    <Button DockPanel.Dock="Left" Style="{StaticResource GlyphButton}" Content="&#xE7A7;"
+                    <Button Grid.Column="1" DockPanel.Dock="Left" Style="{StaticResource GlyphButton}" Content="&#xE7A7;"
                             Command="{Binding UndoCommand}" ToolTip="{Binding UndoToolTip}" AutomationProperties.Name="{x:Static res:Strings.Undo}" />
-                    <Button DockPanel.Dock="Left" Style="{StaticResource GlyphButton}" Content="&#xE7A6;"
+                    <Button Grid.Column="2" DockPanel.Dock="Left" Style="{StaticResource GlyphButton}" Content="&#xE7A6;"
                             Command="{Binding RedoCommand}" ToolTip="{Binding RedoToolTip}" AutomationProperties.Name="{x:Static res:Strings.Redo}" />
-                    <Menu DockPanel.Dock="Left" IsMainMenu="False" Background="{StaticResource Clear}" VerticalAlignment="Center">
+                    <Menu Grid.Column="3" DockPanel.Dock="Left" IsMainMenu="False" Background="{StaticResource Clear}" VerticalAlignment="Center">
                         <MenuItem x:Name="SaveMenu" ToolTip="{x:Static res:Strings.SaveDetailsTip}">
                             <MenuItem.Header><TextBlock Text="{Binding SaveText}" Foreground="{StaticResource TextMuted}" /></MenuItem.Header>
                         </MenuItem>
                     </Menu>
-                    <ToggleButton x:Name="LayersToggle" DockPanel.Dock="Left" Content="{x:Static res:Strings.LayersPanel}" IsChecked="{Binding IsLayersOpen, Mode=TwoWay}"
+                    <ToggleButton Grid.Column="4" x:Name="LayersToggle" DockPanel.Dock="Left" Content="{x:Static res:Strings.LayersPanel}" IsChecked="{Binding IsLayersOpen, Mode=TwoWay}"
                                   ToolTip="{x:Static res:Strings.LayersToggleTip}" Margin="8,0" Padding="10,4" VerticalAlignment="Center" />
-                    <TextBlock x:Name="ScreenTag" DockPanel.Dock="Left" Text="{Binding ScreenTag}" FontFamily="{StaticResource LabelFont}"
+                    <Button Grid.Column="5" x:Name="ExportThemeButton" DockPanel.Dock="Left" Style="{StaticResource ToolButton}"
+                            Content="{x:Static res:Strings.ExportThemeMenu}"
+                            Command="{Binding ExportThemeCommand}"
+                            ToolTip="{Binding ExportThemeToolTip}" ToolTipService.ShowOnDisabled="True"
+                            AutomationProperties.Name="{x:Static res:Strings.ExportThemeMenu}" />
+                    <TextBlock Grid.Column="6" x:Name="ScreenTag" TextTrimming="CharacterEllipsis" DockPanel.Dock="Left" Text="{Binding ScreenTag}" FontFamily="{StaticResource LabelFont}"
                                ToolTip="{Binding ScreenToolTip}" Margin="12,0" VerticalAlignment="Center">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
@@ -93,9 +108,9 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="{x:Static res:Strings.ShowOnScreen}"
+                    <Button Grid.Column="7" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="{x:Static res:Strings.ShowOnScreen}"
                             Command="{Binding ShowOnScreenCommand}" ToolTip="{x:Static res:Strings.ShowOnScreenTip}" Margin="8,0" />
-                </WrapPanel>
+                </Grid>
                 <DockPanel LastChildFill="False" Margin="0,4,0,0">
                     <Menu DockPanel.Dock="Left" IsMainMenu="False" Background="{StaticResource Clear}" VerticalAlignment="Center">
                         <MenuItem ToolTip="{x:Static res:Strings.AddModuleTip}" x:Name="AddWidgetMenu" Header="{x:Static res:Strings.AddModule}" Command="{Binding ModuleGalleryCommand}" />

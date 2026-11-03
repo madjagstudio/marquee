@@ -55,4 +55,20 @@
     <value>Sets the opacity of the whole widget or layer, including its colours and contents. 0% hides it; 100% is fully opaque.</value>
     <comment>Properties tooltip explaining whole-widget or layer opacity and the 0% and 100% endpoints.</comment>
   </data>
+  <data name="ShowScale" xml:space="preserve"><value>Show scale</value></data>
+  <data name="HideScale" xml:space="preserve"><value>Hide scale</value></data>
+  <data name="ShowScaleTip" xml:space="preserve"><value>Shows the scale overlay while keeping its settings when switched off.</value></data>
+  <data name="ScaleAndGridlines" xml:space="preserve"><value>Scale and gridlines</value></data>
+  <data name="GraphScaleTip" xml:space="preserve"><value>Configures endpoint labels and horizontal lines. When enabled, these lines replace the grid; when off, the grid is used.</value></data>
+  <data name="GraphScaleFormat" xml:space="preserve"><value>Scale value format</value></data>
+  <data name="GraphScaleFormatTip" xml:space="preserve"><value>Formats the graph's endpoint values, including any unit suffix.</value></data>
+  <data name="GraphScaleLabels" xml:space="preserve"><value>Show endpoint values</value></data>
+  <data name="GraphScaleLabelsTip" xml:space="preserve"><value>Shows the top and bottom values of the graph's range.</value></data>
+  <data name="GraphScaleCount" xml:space="preserve"><value>Scale gridlines</value></data>
+  <data name="GraphScaleCountTip" xml:space="preserve"><value>Sets the number of interior lines. An enabled scale with 0 gridlines also hides the grid.</value></data>
+  <data name="GraphScaleColor" xml:space="preserve"><value>Scale line colour</value></data>
+  <data name="GraphScaleColorTip" xml:space="preserve"><value>Sets the colour of the scale's horizontal lines, including transparency.</value></data>
+  <data name="GraphScaleLabelStyle" xml:space="preserve"><value>Label style</value></data>
+  <data name="GraphScaleLabelStyleTip" xml:space="preserve"><value>Changes the lettering of the graph's endpoint values.</value></data>
+  <data name="GraphScaleReadOnly" xml:space="preserve"><value>Select editable graphs to change their scale. Anchors and aliases must be edited in the file.</value></data>
 </root>

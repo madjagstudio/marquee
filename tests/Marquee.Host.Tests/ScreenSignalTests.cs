@@ -1,10 +1,12 @@
+using Marquee.Tests.TestSupport;
+
 namespace Marquee.Host.Tests;
 
 /// The named "a Marquee has the screen" event, under a name of each test's own, so a Marquee running on the same PC
 /// never sees it.
 public class ScreenSignalTests
 {
-    static string NewName() => $@"Local\Marquee.Tests.ScreenOpen.{Guid.NewGuid():N}";
+    static string NewName() => new TestKernelNames().Local("ScreenOpen");
 
     [Fact]
     public void Open_finds_nothing_while_no_Marquee_has_made_the_signal()
@@ -40,6 +42,27 @@ public class ScreenSignalTests
         first!.Set();
 
         Assert.True(second!.IsSet);
+    }
+
+    [Fact]
+    public void Setting_resetting_and_disposing_one_scope_leaves_another_alone()
+    {
+        var firstName = new TestKernelNames().Local("ScreenOpen");
+        var secondName = new TestKernelNames().Local("ScreenOpen");
+        using var second = ScreenSignal.Create(secondName);
+        Assert.NotNull(second);
+        using (var first = ScreenSignal.Create(firstName))
+        {
+            Assert.NotNull(first);
+            first.Set();
+            Assert.True(first.IsSet);
+            Assert.False(second.IsSet);
+            second.Set();
+            first.Reset();
+            Assert.True(second.IsSet);
+        }
+        Assert.True(second.IsSet);
+        Assert.Null(ScreenSignal.Open(firstName));
     }
 
     [Fact]

@@ -15,6 +15,68 @@ namespace Marquee.Editor.Tests;
 public class LayoutTests
 {
     [Fact]
+    public void Theme_settings_shows_a_wrapping_screen_mismatch_note() => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        using var editor = new OpenEditor(environment, environment.AddTheme("mine",
+            TestEnvironment.Layout.Replace("orientation: landscape", "orientation: portrait")));
+        var window = Show(editor);
+        try
+        {
+            window.Width = window.MinWidth;
+            Sta.Pump();
+            var view = (PropertiesView)((ContentControl)window.FindName("PropertiesPanel")).Content;
+            var warning = Assert.IsType<StackPanel>(view.FindName("ScreenOrientationWarning"));
+            var note = Assert.IsType<TextBlock>(view.FindName("ScreenOrientationNote"));
+            var button = Assert.IsType<Button>(view.FindName("SwitchScreenOrientationButton"));
+            Assert.Equal(Visibility.Visible, warning.Visibility);
+            Assert.Equal("This theme is portrait, but your screen is set up as landscape, so it will show small. Change the screen setting only if the screen is mounted vertically.", note.Text);
+            Assert.Equal(TextWrapping.Wrap, note.TextWrapping);
+            Assert.True(note.ActualWidth > 0);
+            Assert.True(note.ActualWidth <= view.ActualWidth);
+            Assert.Equal("Change screen setting…", button.Content);
+            Assert.Equal("Asks how the screen is mounted before changing the setting.", button.ToolTip);
+            Assert.True(button.Focusable);
+            Assert.True(button.IsTabStop);
+            Assert.True(button.Command!.CanExecute(null));
+            Assert.Same(editor.Model.Properties.SwitchScreenOrientationCommand, button.Command);
+
+            editor.Session.Select([OpenEditor.P("widgets[0]")]);
+            Sta.Pump();
+            Assert.Equal(Visibility.Collapsed, warning.Visibility);
+            Assert.False(button.Command.CanExecute(null));
+            editor.Session.Select([]);
+            Sta.Pump();
+            Assert.Equal(Visibility.Visible, warning.Visibility);
+
+            File.WriteAllText(environment.ConfigFile, "orientation: portrait-flipped\n");
+            editor.Model.RefreshScreen();
+            Sta.Pump();
+            Assert.Equal(Visibility.Collapsed, warning.Visibility);
+            Assert.Equal("", note.Text);
+            Assert.False(button.Command.CanExecute(null));
+            Assert.Empty(environment.Dialogs.SwitchScreenQuestions);
+
+            File.WriteAllText(environment.ConfigFile, "orientation: landscape-flipped\n");
+            editor.Model.RefreshScreen();
+            Sta.Pump();
+            Assert.Equal(Visibility.Visible, warning.Visibility);
+            Assert.Equal("This theme is portrait, but your screen is set up as landscape-flipped, so it will show small. Change the screen setting only if the screen is mounted vertically.", note.Text);
+            Assert.True(button.IsEnabled);
+            Assert.True(button.TranslatePoint(new Point(0, 0), warning).Y >= note.TranslatePoint(new Point(0, note.ActualHeight), warning).Y);
+
+            File.WriteAllText(editor.Session.LayoutPath, "widgets: [unclosed\n");
+            Assert.True(Sta.PumpUntil(() => editor.Session.IsPaused));
+            Sta.Pump();
+            Assert.Equal(Visibility.Collapsed, warning.Visibility);
+            Assert.Equal("", note.Text);
+            Assert.False(button.Command.CanExecute(null));
+            Assert.False(button.IsEnabled);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void Minimum_window_width_keeps_the_properties_panel_inside_the_window() => Sta.Run(() =>
     {
         using var environment = new TestEnvironment();

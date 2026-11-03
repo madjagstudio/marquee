@@ -30,6 +30,26 @@ public class StringsTests
     }
 
     [Fact]
+    public void Missing_reading_formats_put_the_warning_before_the_showing_status()
+    {
+        Assert.Equal("No gpu.temp reading — showing", Strings.StatusMissingSensor("showing", "gpu.temp"));
+        Assert.Equal("No gpu.temp reading (+2 more) — showing", Strings.StatusMissingSensors("showing", "gpu.temp", 2));
+    }
+
+    [Fact]
+    public void Missing_reading_status_uses_translated_resources()
+    {
+        using var resources = SwappedResources.Pseudo();
+        using var rig = new TrayRig();
+        rig.Engine.MissingSensorKeys = ["gpu.temp"];
+        var showing = Strings.StatusShowing("example-landscape", 29.6, "Universal Screen 8.8");
+        Assert.Equal("[!No gpu.temp reading — " + showing + "!]", rig.Model.StatusLine);
+
+        rig.Engine.MissingSensorKeys = ["gpu.temp", "gpu.power"];
+        Assert.Equal("[!No gpu.temp reading (+1 more) — " + showing + "!]", rig.Model.StatusLine);
+    }
+
+    [Fact]
     public void Every_message_has_text()
     {
         foreach (var (key, text) in StringResources.English(Strings.ResourceManager))

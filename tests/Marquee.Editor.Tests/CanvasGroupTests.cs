@@ -7,6 +7,40 @@ namespace Marquee.Editor.Tests;
 
 public class CanvasGroupTests
 {
+    [Fact]
+    public void Empty_group_interior_does_not_select_a_background_and_outside_click_leaves_the_group() => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        using var editor = new OpenEditor(environment, environment.AddTheme("mine"));
+        editor.Zoom();
+        editor.Model.Layers.SelectBackground(0);
+        editor.Canvas.PointerDown(editor.View(1035, 135), ModifierKeys.Control, 1);
+        editor.Canvas.PointerUp(editor.View(1035, 135), ModifierKeys.Control);
+        Assert.Equal(P("widgets[2]"), editor.Canvas.Group);
+        Assert.Equal([P("widgets[2].children[0]")], editor.Session.Selection);
+        editor.Canvas.PointerDown(editor.View(1200, 300), ModifierKeys.None, 1);
+        editor.Canvas.PointerUp(editor.View(1200, 300), ModifierKeys.None);
+        Assert.Equal(P("widgets[2]"), editor.Canvas.Group);
+        Assert.Empty(editor.Session.Selection);
+        editor.Canvas.PointerDown(editor.View(800, 300), ModifierKeys.None, 1);
+        editor.Canvas.PointerUp(editor.View(800, 300), ModifierKeys.None);
+        Assert.Null(editor.Canvas.Group);
+        Assert.Equal(P("background[0]"), editor.Session.SelectedLayer);
+    });
+
+    [Fact]
+    public void Background_list_selection_leaves_group_editing() => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        using var editor = new OpenEditor(environment, environment.AddTheme("mine"));
+        editor.Session.Select([P("widgets[2].children[0]")]);
+        Assert.NotNull(editor.Canvas.Group);
+        editor.Model.Layers.SelectBackground(0);
+        Assert.Null(editor.Canvas.Group);
+        Assert.Null(editor.Canvas.Overlay.Group);
+        Assert.Equal(9, editor.Canvas.Overlay.Handles.Count);
+    });
+
     [Theory]
     [InlineData(ModifierKeys.None)]
     [InlineData(ModifierKeys.Shift)]

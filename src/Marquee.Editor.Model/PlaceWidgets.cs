@@ -35,10 +35,12 @@ public sealed record PlaceWidgets(IReadOnlyList<WidgetPlacement> Placements) : E
     /// the numbers that change. Commands that move widgets to another list first (MoveLayer, GroupWidgets) name the
     /// widget by its new path, where the file still has its old numbers.
     internal static LayoutDocument Place(LayoutDocument document, YamlPath path, SKRect from, float fromRotate, SKRect to,
-        float toRotate)
+        float toRotate, (SKSize From, SKSize To)? sizes = null)
     {
         document = Pair(document, path, "at", from.Location, to.Location);
-        document = Pair(document, path, "size", new SKPoint(from.Width, from.Height), new SKPoint(to.Width, to.Height));
+        // Callers with bounded dimensions can supply sizes corrected for endpoint roundoff.
+        var (fromSize, toSize) = sizes ?? (from.Size, to.Size);
+        document = Pair(document, path, "size", new SKPoint(fromSize.Width, fromSize.Height), new SKPoint(toSize.Width, toSize.Height));
         if (toRotate == fromRotate) return document;
         var rotate = path.Child("rotate");
         // Upright is the default, so a widget turned back upright loses its `rotate`, rather than gaining `rotate: 0`.

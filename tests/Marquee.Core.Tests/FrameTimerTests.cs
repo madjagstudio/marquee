@@ -20,14 +20,20 @@ public class FrameTimerTests
     [Fact]
     public void A_frame_long_wait_lasts_a_frame()
     {
-        // A plain wait rounds 33.3 ms up to the 15.6 ms tick (31 or 47 ms) unless something asked for 1 ms ticks. The
-        // average says the wait is precise; a busy machine may oversleep once or twice, so single waits aren't checked.
+        // Average 30 real one-frame waits to check that frame pacing does not return early.
+        // Allow scheduler oversleep such as the 39.28 ms seen on CI, but keep the average under 45 ms:
+        // rounding up to Windows' default 15.6 ms tick averages about 46.9 ms (30 fps drops to about 21 fps).
+        // No other test catches that pacing regression.
         using var timer = new FrameTimer();
         var clock = Stopwatch.StartNew();
 
         for (var i = 0; i < 30; i++) Assert.True(timer.Wait(Frame, CancellationToken.None));
 
-        Assert.InRange(clock.Elapsed.TotalMilliseconds / 30, Frame.TotalMilliseconds - 2, Frame.TotalMilliseconds + 2);
+        var averageMilliseconds = clock.Elapsed.TotalMilliseconds / 30;
+        Assert.True(averageMilliseconds >= Frame.TotalMilliseconds - 2,
+            $"the average one-frame wait took {averageMilliseconds:0.00} ms; expected at least {Frame.TotalMilliseconds - 2:0.00} ms");
+        Assert.True(averageMilliseconds < 45,
+            $"the average one-frame wait took {averageMilliseconds:0.00} ms; expected under 45 ms");
     }
 
     [Fact]

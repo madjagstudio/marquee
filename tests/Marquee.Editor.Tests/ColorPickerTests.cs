@@ -18,6 +18,15 @@ namespace Marquee.Editor.Tests;
 
 public class ColorPickerTests
 {
+    public static IEnumerable<object[]> PendingEditCases()
+    {
+        foreach (var flag in new[] { false, true })
+        {
+            yield return new object[] { "OpacityBox", "30", flag };
+            yield return new object[] { "HexBox", "#00FF004D", flag };
+        }
+    }
+
     [Fact]
     public void Fifty_percent_commits_alpha_last_once() => Sta.Run(() =>
         WithPicker("#FF0000", picker =>
@@ -442,10 +451,7 @@ public class ColorPickerTests
         }));
 
     [Theory]
-    [InlineData("OpacityBox", "30", false)]
-    [InlineData("HexBox", "#00FF004D", false)]
-    [InlineData("OpacityBox", "30", true)]
-    [InlineData("HexBox", "#00FF004D", true)]
+    [MemberData(nameof(PendingEditCases))]
     public void Replacement_colour_or_target_discards_pending_text(string boxName, string text, bool sameColour) => Sta.Run(() =>
         WithPicker("#FF0000", picker =>
         {
@@ -493,10 +499,7 @@ public class ColorPickerTests
     });
 
     [Theory]
-    [InlineData("OpacityBox", "30", false)]
-    [InlineData("HexBox", "#00FF004D", false)]
-    [InlineData("OpacityBox", "30", true)]
-    [InlineData("HexBox", "#00FF004D", true)]
+    [MemberData(nameof(PendingEditCases))]
     public void Closing_or_changing_selection_applies_text_once_to_the_original_property(string boxName, string text, bool selectFirst) => Sta.Run(() =>
     {
         using var environment = new TestEnvironment();
@@ -529,10 +532,7 @@ public class ColorPickerTests
     });
 
     [Theory]
-    [InlineData("OpacityBox", "30", false)]
-    [InlineData("HexBox", "#00FF004D", false)]
-    [InlineData("OpacityBox", "30", true)]
-    [InlineData("HexBox", "#00FF004D", true)]
+    [MemberData(nameof(PendingEditCases))]
     public void Deleting_the_original_property_target_does_not_apply_text_to_its_replacement(string boxName, string text, bool pumpFirst) => Sta.Run(() =>
     {
         using var environment = new TestEnvironment();
@@ -561,10 +561,7 @@ public class ColorPickerTests
     });
 
     [Theory]
-    [InlineData("OpacityBox", "30", false)]
-    [InlineData("HexBox", "#00FF004D", false)]
-    [InlineData("OpacityBox", "30", true)]
-    [InlineData("HexBox", "#00FF004D", true)]
+    [MemberData(nameof(PendingEditCases))]
     public void Changing_gradient_stops_applies_to_the_original_stop_and_removal_cannot_retarget_text(string boxName, string text, bool removeSelected) => Sta.Run(() =>
     {
         using var environment = new TestEnvironment();

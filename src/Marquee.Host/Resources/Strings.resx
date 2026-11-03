@@ -36,6 +36,128 @@
     <value>{0} is unavailable: {1}</value>
     <comment>{0} is a sensor source, {1} the reason.</comment>
   </data>
+  <data name="SensorSourceLhmFallback" xml:space="preserve">
+    <value>lhm (LibreHardwareMonitor, with HWiNFO fallback)</value>
+  </data>
+  <data name="MissingHardwareFallback" xml:space="preserve">
+    <value>For automatic fallback, start HWiNFO with Settings &gt; Shared Memory Support enabled.</value>
+  </data>
+  <data name="MissingHardwareHwInfo" xml:space="preserve">
+    <value>Start HWiNFO with Settings &gt; Shared Memory Support enabled.</value>
+  </data>
+  <data name="MissingGpuDriverChange" xml:space="preserve">
+    <value>Windows reported a GPU driver change at startup ({0}); it may be the cause.</value>
+  </data>
+  <data name="GpuDriverChangeDetail" xml:space="preserve">
+    <value>{0}: {1} -&gt; {2}</value>
+  </data>
+  <data name="GpuDriverCheckFailed" xml:space="preserve">
+    <value>Could not check GPU driver changes: {0}</value>
+  </data>
+  <data name="MissingSensor" xml:space="preserve">
+    <value>No reading for '{0}' from {1} for {2} seconds; the current theme uses this key.</value>
+    <comment>{0} is the case-sensitive sensor key used by the theme; {1} is its expected source description, possibly disabled or unknown; {2} is the grace period in seconds.</comment>
+  </data>
+  <data name="GpuDriverChanged" xml:space="preserve">
+    <value>GPU driver changed for {0}: {1} -&gt; {2}.</value>
+    <comment>{0} is the adapter name, {1} the previous Windows driver version, {2} the current version.</comment>
+  </data>
+  <data name="GpuDriverReadFailed" xml:space="preserve">
+    <value>GPU driver versions: can't read Windows display adapters ({0}); keeping the saved history.</value>
+    <comment>{0} is the enumeration failure reason.</comment>
+  </data>
+  <data name="GpuDriverHistoryInvalid" xml:space="preserve">
+    <value>GPU driver history at {0} is unusable; establishing a fresh baseline.</value>
+    <comment>{0} is the history file path.</comment>
+  </data>
+  <data name="GpuDriverHistoryReadFailed" xml:space="preserve">
+    <value>GPU driver history: can't read {0} ({1}); skipping the comparison.</value>
+    <comment>{0} is the history file path, {1} the failure reason.</comment>
+  </data>
+  <data name="GpuDriverHistorySaveFailed" xml:space="preserve">
+    <value>GPU driver history: can't save {0} ({1}); a driver change may be reported again on the next start.</value>
+    <comment>{0} is the history file path, {1} the failure reason.</comment>
+  </data>
+  <data name="HardwareFallbackSource" xml:space="preserve">
+    <value>Hardware sensors (LibreHardwareMonitor with HWiNFO fallback; raw: LibreHardwareMonitor)</value>
+    <comment>Composite source name. Normalized keys may use HWiNFO; raw rows are only from LibreHardwareMonitor. Keep product names unchanged.</comment>
+  </data>
+  <data name="HardwareFallbackActivated" xml:space="preserve">
+    <value>Hardware key '{0}' is using HWiNFO because LibreHardwareMonitor has no fresh reading.</value>
+    <comment>{0} is the case-sensitive hardware key. Logged once when that key starts using HWiNFO.</comment>
+  </data>
+  <data name="HardwarePrimaryRestored" xml:space="preserve">
+    <value>Hardware key '{0}' is using LibreHardwareMonitor again.</value>
+    <comment>{0} is the case-sensitive hardware key. Logged once when that key returns from HWiNFO to LibreHardwareMonitor.</comment>
+  </data>
+  <data name="SensorSourceLhm" xml:space="preserve">
+    <value>lhm (LibreHardwareMonitor)</value>
+    <comment>Expected hardware source. lhm is a config value and LibreHardwareMonitor is a product name; keep both unchanged.</comment>
+  </data>
+  <data name="SensorSourceHwInfo" xml:space="preserve">
+    <value>hwinfo (HWiNFO)</value>
+    <comment>Expected hardware source. hwinfo is a config value and HWiNFO is a product name; keep both unchanged.</comment>
+  </data>
+  <data name="SensorSourceHardwareDisabled" xml:space="preserve">
+    <value>none (hardware sensors disabled)</value>
+    <comment>Expected hardware source when disabled. Keep the config value none unchanged.</comment>
+  </data>
+  <data name="SensorSourcePresentMon" xml:space="preserve">
+    <value>PresentMon</value>
+    <comment>Expected FPS source; product name, unchanged.</comment>
+  </data>
+  <data name="SensorSourcePresentMonDisabled" xml:space="preserve">
+    <value>PresentMon (disabled)</value>
+    <comment>Expected FPS source when disabled in settings. Keep PresentMon unchanged.</comment>
+  </data>
+  <data name="SensorSourceClaudeSessions" xml:space="preserve">
+    <value>Claude Code session files</value>
+    <comment>Expected session-count source. Keep Claude Code unchanged.</comment>
+  </data>
+  <data name="SensorSourceClaudeSessionsDisabled" xml:space="preserve">
+    <value>Claude Code session files (disabled)</value>
+    <comment>Expected session-count source when disabled in settings. Keep Claude Code unchanged.</comment>
+  </data>
+  <data name="SensorSourceClaudeUsage" xml:space="preserve">
+    <value>Claude Code usage poll</value>
+    <comment>Expected source for model-specific limits. Keep Claude Code unchanged.</comment>
+  </data>
+  <data name="SensorSourceClaudeUsageDisabled" xml:space="preserve">
+    <value>Claude Code usage poll (disabled)</value>
+    <comment>Expected source for model-specific limits when the usage poll is disabled. Keep Claude Code unchanged.</comment>
+  </data>
+  <data name="SensorSourceClaudeShared" xml:space="preserve">
+    <value>Claude Code status-line bridge or usage poll</value>
+    <comment>Possible sources for shared keys, without claiming which last wrote a value. Keep Claude Code unchanged.</comment>
+  </data>
+  <data name="SensorSourceClaudeBridgeUsageDisabled" xml:space="preserve">
+    <value>Claude Code status-line bridge (usage poll disabled)</value>
+    <comment>The bridge remains available even when the usage poll is disabled. Keep Claude Code unchanged.</comment>
+  </data>
+  <data name="SensorSourceClaudeBridge" xml:space="preserve">
+    <value>Claude Code status-line bridge</value>
+    <comment>Expected bridge input for context and other Claude keys the usage poll cannot supply. Keep Claude Code unchanged.</comment>
+  </data>
+  <data name="SensorSourceCodex" xml:space="preserve">
+    <value>Codex logs</value>
+    <comment>Expected source for Codex limits and session counts. Keep Codex unchanged.</comment>
+  </data>
+  <data name="SensorSourceCodexDisabled" xml:space="preserve">
+    <value>Codex logs (disabled)</value>
+    <comment>Expected Codex source when disabled in settings. Keep Codex unchanged.</comment>
+  </data>
+  <data name="SensorSourceCustom" xml:space="preserve">
+    <value>Custom values HTTP input</value>
+    <comment>Expected source of custom.* keys, posted to the local HTTP server.</comment>
+  </data>
+  <data name="SensorSourceCustomDisabled" xml:space="preserve">
+    <value>Custom values HTTP input (disabled)</value>
+    <comment>Expected custom.* source when the HTTP server is disabled in settings.</comment>
+  </data>
+  <data name="SensorSourceUnknown" xml:space="preserve">
+    <value>unknown source</value>
+    <comment>No recognized source for the theme's key. This does not mean a provider crashed.</comment>
+  </data>
   <data name="FpsNeedsAdministrator" xml:space="preserve">
     <value>FPS is off: PresentMon needs Marquee to run as administrator. Set `providers: { fps: off }` in config.yaml to stop this message.</value>
     <comment>Logged at start when the FPS provider is on but Marquee isn't elevated. PresentMon is a program's name; `providers: { fps: off }` and config.yaml stay as they are.</comment>

@@ -6,6 +6,26 @@ namespace Marquee.Editor.Tests;
 
 public class StartScreenTests
 {
+    [Theory]
+    [InlineData("landscape")]
+    [InlineData("portrait")]
+    public void Bom_theme_tile_renders_like_the_same_theme_without_bom(string orientation) => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        File.WriteAllText(environment.ConfigFile, "orientation: " + orientation + "\n");
+        var folder = environment.AddTheme("start-blank", installed: true);
+        using var plain = new StartViewModel(environment.Environment);
+        var expected = GalleryPlaybackTests.Pixels(Assert.Single(plain.Tiles).Bitmap!);
+        var path = Path.Combine(folder, "layout.yaml");
+        var bytes = System.Text.Encoding.UTF8.GetBytes("\uFEFF" + TestEnvironment.Layout);
+        File.WriteAllBytes(path, bytes);
+
+        using var bom = new StartViewModel(environment.Environment);
+
+        Assert.Equal(expected, GalleryPlaybackTests.Pixels(Assert.Single(bom.Tiles).Bitmap!));
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+    });
+
     [Fact]
     public void Import_preserves_package_orientation_and_ignores_reentrant_requests() => Sta.Run(() =>
     {

@@ -4,7 +4,8 @@ using static Marquee.Core.Tests.TestSupport.Validations;
 
 namespace Marquee.Core.Tests;
 
-/// Counting decoder threads only means something while no other test starts or stops players, so these run alone.
+/// Counting decoder threads only means something while no other test starts or stops players, so these run alone. Running
+/// alone also lets each test point this process's %TEMP% at a folder of its own (see PrivateTemp).
 [CollectionDefinition(nameof(ValidatorThreadTests), DisableParallelization = true)]
 public sealed class ValidatorThreadCollection;
 
@@ -18,6 +19,47 @@ public class ValidatorThreadTests
     static string[] Extractions() => Directory.GetDirectories(Path.GetTempPath(), "marquee-validate-*")
         .OrderBy(p => p, StringComparer.Ordinal).ToArray();
 
+    /// Sets TMP and TEMP to a new folder until disposed, so Extractions sees only the folders this test's validator made.
+    /// The real %TEMP% is shared with every other process on the machine: another test run, or a `marquee validate`,
+    /// creates and deletes its own extraction folders there while a test is counting.
+    sealed class PrivateTemp : IDisposable
+    {
+        readonly string? _tmp = Environment.GetEnvironmentVariable("TMP");
+        readonly string? _temp = Environment.GetEnvironmentVariable("TEMP");
+        readonly string _folder = Path.Combine(Path.GetTempPath(), "marquee-private-temp-" + Guid.NewGuid().ToString("N")[..8]);
+
+        public PrivateTemp()
+        {
+            Directory.CreateDirectory(_folder);
+            Environment.SetEnvironmentVariable("TMP", _folder);
+            Environment.SetEnvironmentVariable("TEMP", _folder);
+            try
+            {
+                Assert.StartsWith(_folder, Path.GetTempPath(), StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                // No using statement holds this instance yet, so Dispose won't run to put %TEMP% back.
+                Dispose();
+                throw;
+            }
+        }
+
+        public void Dispose()
+        {
+            Environment.SetEnvironmentVariable("TMP", _tmp);
+            Environment.SetEnvironmentVariable("TEMP", _temp);
+            try
+            {
+                Directory.Delete(_folder, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A decoder that a failing test didn't dispose may still hold a clip open; %TEMP% is cleaned eventually.
+            }
+        }
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -25,6 +67,7 @@ public class ValidatorThreadTests
     [InlineData(true, true)]
     public void Zip_validation_stops_video_threads_before_returning_and_cleans_up(bool retain, bool invalid)
     {
+        using var privateTemp = new PrivateTemp();
         using var temp = new TempFolder();
         var path = temp.File("theme.zip");
         var layout = "canvas: { orientation: landscape }\nbackground:\n  - video: a.gif\n  - video: b.gif\n";
@@ -62,6 +105,7 @@ public class ValidatorThreadTests
     [InlineData("checksum", true)]
     public void Partial_extractions_are_deleted_even_when_no_folder_is_exposed(string damage, bool retain)
     {
+        using var privateTemp = new PrivateTemp();
         using var temp = new TempFolder();
         var path = temp.File("theme.zip");
         const string layout = "canvas: { orientation: landscape }\n";

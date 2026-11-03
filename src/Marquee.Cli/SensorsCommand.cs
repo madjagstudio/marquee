@@ -1,4 +1,5 @@
 using System.Globalization;
+using Marquee.Core.Config;
 using Marquee.Core.Expressions;
 using Marquee.Core.Logging;
 using Marquee.Core.Sensors;
@@ -28,6 +29,12 @@ static class SensorsCommand
 
         /// `--raw`: after the keys, list the hardware source's readings as it named them.
         public bool Raw { get; init; }
+
+        /// `--primary-only`: list the selected source without fallback.
+        public bool PrimaryOnly { get; init; }
+
+        /// `--keys-only`: fresh hardware key names, with diagnostics on stderr and no agent polling.
+        public bool KeysOnly { get; init; }
     }
 
     /// Null means the options were wrong and the caller should print usage.
@@ -45,24 +52,45 @@ static class SensorsCommand
                 case "--sensors" when SensorSourceNames.IsValid(value): options = options with { Sensors = value }; i++; break;
                 case "--no-claude-usage": options = options with { ClaudeUsage = false }; break;
                 case "--raw": options = options with { Raw = true }; break;
+                case "--primary-only": options = options with { PrimaryOnly = true }; break;
+                case "--keys-only": options = options with { KeysOnly = true }; break;
                 case "--config" when value is not null: options = options with { ConfigFile = value }; i++; break;
                 default: return null;
             }
         }
 
-        return options;
+        return options.KeysOnly && options.Raw ? null : options;
     }
 
-    static int Run(Options options)
+    // Injectable boundaries keep diagnostics testable without hardware, config files or agent processes.
+    internal static int Run(Options options,
+        Func<string?, ILog, MarqueeConfig>? loadConfig = null,
+        Func<string, ILog, ISensorProvider?>? create = null,
+        Func<string, ILog, ISensorProvider?>? createPrimary = null,
+        Func<bool, ILog, IReadOnlyList<ISensorProvider>>? createAgents = null)
     {
-        var log = new ConsoleLog();
-        var config = ConfigOption.Load(options.ConfigFile, log);
+        ILog log = options.KeysOnly ? new DiagnosticLog() : new ConsoleLog();
+        var config = (loadConfig ?? ConfigOption.Load)(options.ConfigFile, log);
         var source = options.Sensors ?? config.Sensors ?? SensorSourceNames.Default;
         var store = new SensorStore();
-        if (PollHardware(SensorSources.Create(source, log), store, log) is not { } hardware)
+        var provider = options.PrimaryOnly
+            ? (createPrimary ?? SensorSources.CreatePrimary)(source, log)
+            : (create ?? SensorSources.Create)(source, log);
+        if (PollHardware(provider, store, log) is not { } hardware)
             return 1;
 
-        foreach (var agent in AgentSources.Create(AgentSources.Enabled(claudeUsage: options.ClaudeUsage ?? config.ClaudeUsage), log))
+        if (options.KeysOnly)
+        {
+            var hardwareKeys = HardwareKeys(store.Snapshot());
+            foreach (var key in hardwareKeys)
+                Console.WriteLine(key);
+            if (hardwareKeys.Count == 0)
+                log.Warn(Strings.NoHardwareKeys);
+            return hardwareKeys.Count > 0 ? 0 : 1;
+        }
+
+        createAgents ??= (enabled, agentLog) => AgentSources.Create(AgentSources.Enabled(claudeUsage: enabled), agentLog);
+        foreach (var agent in createAgents(options.ClaudeUsage ?? config.ClaudeUsage, log))
         {
             using (agent)
                 TryPoll(agent, store, log, twice: false);
@@ -82,6 +110,23 @@ static class SensorsCommand
         if (keys.Count == 0)
             log.Warn(Strings.NoReadings);
         return keys.Count > 0 ? 0 : 1;
+    }
+
+    /// Normalized hardware keys from the store, excluding stale entries and unrelated providers.
+    internal static IReadOnlyList<string> HardwareKeys(SensorSnapshot snapshot) => snapshot.Keys
+        .Where(key => (key.StartsWith("cpu.", StringComparison.Ordinal)
+            || key.StartsWith("gpu.", StringComparison.Ordinal)
+            || key.StartsWith("ram.", StringComparison.Ordinal)
+            || key.StartsWith("fan.", StringComparison.Ordinal)) && snapshot.TryGet(key, out _))
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+
+    /// Machine-readable stdout must not contain even informational source/config diagnostics.
+    sealed class DiagnosticLog : ILog
+    {
+        public void Info(string message) => Console.Error.WriteLine(ConsoleLog.Line(DateTime.Now, message));
+        public void Warn(string message) => Info(Strings.LogWarning(message));
+        public void Error(string message) => Info(Strings.LogError(message));
     }
 
     /// The hardware source's name and its last raw readings, both null without a source (`sensors: none`).

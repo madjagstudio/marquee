@@ -9,16 +9,17 @@ using SkiaSharp;
 namespace Marquee.Editor.Canvas;
 
 /// The canvas's mouse and keys, each through the model:
-/// - click selects, Shift-click adds or removes (Ctrl-click too for non-groups), and empty-canvas drags select a box;
-/// - a drag on a widget moves the selection, a handle resizes or turns it (CanvasDrag); Alt places freely, and Shift
+/// - click selects widgets or exposed backgrounds; Shift/Ctrl-click adds or removes widgets, and Shift/Ctrl-drag
+///   selects a box of widgets even over a background;
+/// - a drag on a widget or background moves the selection, a handle resizes or turns it (CanvasDrag); Alt places freely, and Shift
 ///   keeps a resize's proportions or snaps a turn to 15°; Esc cancels;
 /// - double-click or Ctrl-click picks inside a group, and Esc, or a click outside it, leaves it;
-/// - the arrow keys nudge (1 px, 10 with Shift); Delete, Ctrl+C, Ctrl+V, Ctrl+D, Ctrl+G and Ctrl+Shift+G work on the
-///   selection, and Ctrl+Shift+C and Ctrl+Shift+V copy and paste style.
+/// - the arrow keys nudge (1 px, 10 with Shift) and Delete removes the selection; clipboard, group and style actions
+///   work on widgets only.
 /// Positions come in the view's coordinates (CanvasTransform), from the canvas's top-left corner.
 public sealed partial class CanvasViewModel
 {
-    /// How far, in the view's units, a click may miss a thin widget.
+    /// How far, in the view's units, a click may miss a thin widget or background.
     const double HitSlop = 3;
 
     Gesture? _gesture;
@@ -34,8 +35,17 @@ public sealed partial class CanvasViewModel
     {
         if (Session is not { Theme: not null } session || Geometry() is not { } geometry) return;
         CancelGesture();
-        if (session.SelectedLayer is not null) Select([]);
         var point = Transform.ToTheme(at);
+        var additive = (modifiers & (ModifierKeys.Shift | ModifierKeys.Control)) != 0;
+
+        // A background's handles win even over foreground content, but its interior never swallows a widget hit.
+        if (!additive && CanEdit && session.SelectedLayer is { } layer
+            && Backgrounds()?.FrameOf(layer) is { } backgroundFrame
+            && backgroundFrame.HitHandle(new SKPoint((float)at.X, (float)at.Y), (float)Transform.Scale) is { } backgroundHandle)
+        {
+            StartDrag(() => CanvasDrag.GrabBackground(session, layer, backgroundFrame, backgroundHandle, point), point, modifiers);
+            return;
+        }
 
         if (_group is not null) Group = geometry.GroupAfterClick(point, _group);
         var hit = geometry.HitTest(point, _group, (float)(HitSlop / Transform.Scale));
@@ -51,7 +61,6 @@ public sealed partial class CanvasViewModel
             return;
         }
 
-        var additive = (modifiers & (ModifierKeys.Shift | ModifierKeys.Control)) != 0;
         if (!additive && CanEdit && SelectionFrame.Of(geometry, session.Selection) is { } frame
             && frame.HitHandle(new SKPoint((float)at.X, (float)at.Y), (float)Transform.Scale) is { } handle)
         {
@@ -76,17 +85,26 @@ public sealed partial class CanvasViewModel
         }
         if (hit is null)
         {
-            _gesture = new Boxing(point, point, additive, additive ? session.Selection : []);
-            if (!additive) Select([]);
+            if (!additive && _group is null && Backgrounds()?.HitTest(point, (float)(HitSlop / Transform.Scale)) is { } background)
+            {
+                Select([background.Path]);
+                if (CanEdit && background.IsEditable) _gesture = new Pressed(point, at);
+                return;
+            }
+
+            var before = session.Selection.Where(path => geometry.Widget(path) is not null).ToList();
+            _gesture = new Boxing(point, point, additive, additive ? before : []);
+            if (!additive || session.SelectedLayer is not null) Select([]);
             UpdateOverlay();
             return;
         }
 
         if (additive)
         {
-            Select(session.Selection.Contains(hit.Path)
-                ? session.Selection.Where(path => path != hit.Path).ToList()
-                : [.. session.Selection, hit.Path]);
+            var before = session.Selection.Where(path => geometry.Widget(path) is not null).ToList();
+            Select(before.Contains(hit.Path)
+                ? before.Where(path => path != hit.Path).ToList()
+                : [.. before, hit.Path]);
             if (session.Selection.Contains(hit.Path)) ShowGroupHint(hit);
             return;
         }
@@ -113,7 +131,9 @@ public sealed partial class CanvasViewModel
         switch (_gesture)
         {
             case Pressed pressed when (at - pressed.ViewStart).Length >= CanvasDrag.StartDistance:
-                StartDrag(() => CanvasDrag.Move(session, session.Selection, pressed.Start), point, modifiers);
+                StartDrag(() => session.SelectedLayer is { } layer
+                    ? CanvasDrag.MoveBackground(session, layer, pressed.Start)
+                    : CanvasDrag.Move(session, session.Selection, pressed.Start), point, modifiers);
                 break;
             case Dragging dragging:
                 Update(dragging with { Last = point }, modifiers);
@@ -175,7 +195,8 @@ public sealed partial class CanvasViewModel
                 Escape(session);
                 return true;
             case Key.Left or Key.Right or Key.Up or Key.Down when !control:
-                if (selection.Count > 0) _run(NudgeWidgets.Arrow(selection, Arrow(key), shift));
+                if (session.SelectedLayer is not null) NudgeBackground(Arrow(key), shift);
+                else if (selection.Count > 0) _run(NudgeWidgets.Arrow(selection, Arrow(key), shift));
                 return true;
             case Key.Delete when !control:
                 DeleteSelection();
@@ -301,7 +322,7 @@ public sealed partial class CanvasViewModel
     /// What the left button is doing.
     abstract record Gesture;
 
-    /// Down on a widget, not yet moved far enough to move it.
+    /// Down on a widget or background, not yet moved far enough to move it.
     sealed record Pressed(SKPoint Start, Point ViewStart) : Gesture;
 
     /// A move, resize or turn, with the last mouse position, in theme pixels.

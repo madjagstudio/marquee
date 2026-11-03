@@ -21,16 +21,17 @@ public enum DragKeys
 /// drag and the YAML is written once, as one undo step, on Commit. Positions are worked out on the canvas and written in
 /// each widget's own coordinates, its group's, so a widget in a turned group goes where the mouse goes on screen.
 /// Locked widgets, and those using an anchor or alias, aren't dragged. Whole pixels and degrees are written.
-public sealed class CanvasDrag
+public sealed partial class CanvasDrag
 {
     readonly EditorSession _session;
     readonly Func<SKPoint, DragKeys, float, IReadOnlyList<SnapGuide>> _update;
 
-    CanvasDrag(EditorSession session, Func<SKPoint, DragKeys, float, IReadOnlyList<SnapGuide>> update)
+    CanvasDrag(EditorSession session, Func<SKPoint, DragKeys, float, IReadOnlyList<SnapGuide>> update,
+        Action? beginPreview = null)
     {
         _session = session;
         _update = update;
-        session.BeginPreview();
+        (beginPreview ?? session.BeginPreview)();
     }
 
     /// Starts moving `widgets` (the selection) from `start`. A widget inside another being moved goes with it. Null when

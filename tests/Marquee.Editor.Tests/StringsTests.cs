@@ -12,6 +12,103 @@ namespace Marquee.Editor.Tests;
 /// The editor's text comes from Strings.resx, through a Strings member of the same name for each entry.
 public class StringsTests
 {
+    [Theory]
+    [InlineData("portrait-flipped", "landscape", "horizontally")]
+    [InlineData("landscape-flipped", "portrait", "vertically")]
+    public void Flipped_settings_keep_their_names(string screen, string theme, string mount)
+    {
+        Assert.Equal($"This theme is {theme}, but your screen is set up as {screen}, so it will show small. Have you mounted the screen {mount}? If you choose Yes, the screen setting changes to {theme}.",
+            Strings.SwitchScreenOrientationQuestion(screen, theme));
+        Assert.Equal($"This theme is {theme}, but your screen is set up as {screen}, so it will show small. Change the screen setting only if the screen is mounted {mount}.",
+            Strings.ScreenOrientationMismatchNote(screen, theme));
+    }
+
+    [Fact]
+    public void Mount_words_use_parsed_orientation_and_reject_unknown_values()
+    {
+        Assert.Contains("mounted the screen vertically", Strings.SwitchScreenOrientationQuestion("landscape", "portrait-flipped"));
+        Assert.Contains("mounted vertically", Strings.ScreenOrientationMismatchNote("landscape", "portrait-flipped"));
+        Assert.Throws<ArgumentException>(() => Strings.SwitchScreenOrientationQuestion("landscape", "sideways"));
+        Assert.Throws<ArgumentException>(() => Strings.ScreenOrientationMismatchNote("landscape", "sideways"));
+    }
+
+    [Fact]
+    public void Screen_orientation_questions_explain_the_mount_and_the_effect_of_yes()
+    {
+        Assert.Equal("This theme is portrait, but your screen is set up as landscape, so it will show small. Have you mounted the screen vertically? If you choose Yes, the screen setting changes to portrait.",
+            Strings.SwitchScreenOrientationQuestion("landscape", "portrait"));
+        Assert.Equal("This theme is landscape, but your screen is set up as portrait, so it will show small. Have you mounted the screen horizontally? If you choose Yes, the screen setting changes to landscape.",
+            Strings.SwitchScreenOrientationQuestion("portrait", "landscape"));
+        Assert.Equal("Couldn't change the screen orientation setting: denied",
+            Strings.SwitchScreenOrientationFailed("denied"));
+        Assert.Equal("This theme is portrait, but your screen is set up as landscape, so it will show small. Change the screen setting only if the screen is mounted vertically.",
+            Strings.ScreenOrientationMismatchNote("landscape", "portrait"));
+        Assert.Equal("This theme is landscape, but your screen is set up as portrait, so it will show small. Change the screen setting only if the screen is mounted horizontally.",
+            Strings.ScreenOrientationMismatchNote("portrait", "landscape"));
+        Assert.Equal("Change screen setting…", Strings.SwitchScreenOrientation);
+        Assert.Equal("Asks how the screen is mounted before changing the setting.", Strings.SwitchScreenOrientationTip);
+        Assert.Equal("Screen setting changed to portrait.", Strings.SwitchScreenOrientationSucceeded("portrait"));
+    }
+
+    [Fact]
+    public void Screen_orientation_messages_and_mount_words_follow_swapped_resources() => Sta.Run(() =>
+    {
+        var original = Strings.ResourceManager;
+        try
+        {
+            Strings.ResourceManager = new ScreenOrientationResources(original);
+            Assert.Equal("question portrait / landscape / translated vertical",
+                Strings.SwitchScreenOrientationQuestion("landscape", "portrait"));
+            Assert.Equal("question landscape / portrait / translated horizontal",
+                Strings.SwitchScreenOrientationQuestion("portrait", "landscape"));
+            Assert.Equal("failure denied", Strings.SwitchScreenOrientationFailed("denied"));
+            Assert.Equal("success portrait", Strings.SwitchScreenOrientationSucceeded("portrait"));
+            Assert.Equal("note portrait / landscape / translated vertical",
+                Strings.ScreenOrientationMismatchNote("landscape", "portrait"));
+            Assert.Equal("note landscape / portrait / translated horizontal",
+                Strings.ScreenOrientationMismatchNote("portrait", "landscape"));
+            Assert.Equal("translated button", Strings.SwitchScreenOrientation);
+            Assert.Equal("translated tooltip", Strings.SwitchScreenOrientationTip);
+        }
+        finally { Strings.ResourceManager = original; }
+    });
+
+    sealed class ScreenOrientationResources(ResourceManager original) : ResourceManager
+    {
+        public override string? GetString(string name, CultureInfo? culture) => name switch
+        {
+            "SwitchScreenOrientationQuestion" => "question {1} / {0} / {2}",
+            "ScreenMountVertical" => "translated vertical",
+            "ScreenMountHorizontal" => "translated horizontal",
+            "SwitchScreenOrientationFailed" => "failure {0}",
+            "SwitchScreenOrientationSucceeded" => "success {0}",
+            "ScreenOrientationMismatchNote" => "note {1} / {0} / {2}",
+            "SwitchScreenOrientation" => "translated button",
+            "SwitchScreenOrientationTip" => "translated tooltip",
+            _ => original.GetString(name, culture),
+        };
+    }
+
+    [Theory]
+    [InlineData(ThemeSharingFailure.AccessDenied, null)]
+    [InlineData(ThemeSharingFailure.AccessDenied, "")]
+    [InlineData(ThemeSharingFailure.AccessDenied, @"C:\themes\staged: original OS reason")]
+    [InlineData(ThemeSharingFailure.TemporarilyLocked, null)]
+    [InlineData(ThemeSharingFailure.TemporarilyLocked, "")]
+    [InlineData(ThemeSharingFailure.TemporarilyLocked, @"C:\themes\staged: original OS reason")]
+    public void Filesystem_failures_use_translated_messages_with_optional_detail(ThemeSharingFailure failure, string? detail)
+    {
+        var original = Strings.ResourceManager;
+        try
+        {
+            Strings.ResourceManager = new SharingResources(original);
+            var message = $"translated ThemeSharing{failure}";
+            Assert.Equal(string.IsNullOrEmpty(detail) ? message : $"{message} :: {detail}",
+                ThemeSharingMessages.Describe(new ThemeSharingException(failure, detail)));
+        }
+        finally { Strings.ResourceManager = original; }
+    }
+
     [Fact]
     public void Sharing_labels_and_every_failure_wrapper_follow_swapped_resources() => Sta.Run(() =>
     {
@@ -45,6 +142,21 @@ public class StringsTests
             Assert.Equal("translated ThemeReportError", dialog.Rows[0].Severity);
             Assert.Equal("original diagnostic", dialog.Rows[0].Message);
             dialog.Close();
+
+            var window = new Marquee.Editor.Shell.MainWindow(editor.Model);
+            try
+            {
+                var export = Assert.IsType<System.Windows.Controls.Button>(window.FindName("ExportThemeButton"));
+                Assert.Equal("translated ExportThemeMenu", export.Content);
+                Assert.Equal("translated ExportThemeTip", export.ToolTip);
+                Assert.Equal("translated ExportThemeReadOnlyTip", Strings.ExportThemeReadOnlyTip);
+                Assert.Equal("translated ExportThemePausedTip", Strings.ExportThemePausedTip);
+                Assert.Equal("translated ExportThemeBusyTip", Strings.ExportThemeBusyTip);
+                Assert.Equal("translated ExportThemeDraggingTip", Strings.ExportThemeDraggingTip);
+                Assert.Equal("translated ExportThemeMenu",
+                    System.Windows.Automation.AutomationProperties.GetName(export));
+            }
+            finally { window.Close(); }
         }
         finally { Strings.ResourceManager = original; }
     });
@@ -81,6 +193,19 @@ public class StringsTests
     [Fact]
     public void Messages_come_from_the_compiled_English_resources()
     {
+        var originalCulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+            var resources = new ResourceManager("Marquee.Editor.Resources.Strings", typeof(Strings).Assembly);
+            var accessDenied = resources.GetString("ThemeSharingAccessDenied", CultureInfo.InvariantCulture);
+            var temporarilyLocked = resources.GetString("ThemeSharingTemporarilyLocked", CultureInfo.InvariantCulture);
+            Assert.NotNull(accessDenied);
+            Assert.NotNull(temporarilyLocked);
+            Assert.Equal(accessDenied, Strings.ThemeSharingAccessDenied);
+            Assert.Equal(temporarilyLocked, Strings.ThemeSharingTemporarilyLocked);
+        }
+        finally { CultureInfo.CurrentUICulture = originalCulture; }
         Assert.Equal("Show on screen", Strings.ShowOnScreen);
         Assert.Equal("mine – Marquee Theme Editor", Strings.WindowTitle("mine"));
         Assert.Equal("3 problems", Strings.Problems(3));
@@ -110,14 +235,17 @@ public class StringsTests
     }
 
     [Fact]
-    public void Each_method_takes_one_argument_per_placeholder()
+    public void Each_method_supplies_every_placeholder()
     {
         var english = StringResources.English(Strings.ResourceManager);
         foreach (var method in StringResources.Methods(typeof(Strings)))
         {
-            Assert.Equal(method.GetParameters().Length, StringResources.PlaceholderCount(english[method.Name]));
-            // string.Format throws on a placeholder with no argument, so this catches a {2} among two parameters.
-            Assert.IsType<string>(method.Invoke(null, StringResources.DummyArguments(method)));
+            // The mounting word is derived from the theme argument; callers still pass just screen and theme.
+            var derivedArguments = method.Name is nameof(Strings.SwitchScreenOrientationQuestion)
+                or nameof(Strings.ScreenOrientationMismatchNote) ? 1 : 0;
+            Assert.Equal(method.GetParameters().Length + derivedArguments, StringResources.PlaceholderCount(english[method.Name]));
+            // Invoking the accessor also catches any placeholder it fails to supply to string.Format.
+            Assert.IsType<string>(method.Invoke(null, derivedArguments == 1 ? ["landscape", "portrait"] : StringResources.DummyArguments(method)));
         }
     }
 }

@@ -1,6 +1,7 @@
 using Marquee.Core.Rendering;
 using Marquee.Core.Tests.TestSupport;
 using Marquee.Core.Video;
+using Marquee.Core.Themes;
 using SkiaSharp;
 
 namespace Marquee.Core.Tests;
@@ -9,6 +10,33 @@ namespace Marquee.Core.Tests;
 /// rather than expected at once; the first frame is always ready.
 public class VideoRenderingTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Video_fit_at_load_and_draw_preserves_legacy_custom_output_framing(bool placed)
+    {
+        using var folder = new TempTheme(Landscape + "background:\n  - video: square.gif\n    fit: contain\n" +
+            (placed ? "    at: [100, 100]\n    size: [200, 100]\n" : ""));
+        folder.AddFile("square.gif", GifWriter.Write(16, 16, [SKColors.Red], GifFrame.Solid(SKRectI.Create(16, 16), 0, 10)));
+        var loadFits = new List<SKRectI>();
+        using var theme = ThemeLoader.Load(folder.Folder, null, TestProbes.Free, (decoder, scaler) =>
+        {
+            loadFits.Add(scaler.Destination);
+            return TestProbes.Free(decoder, scaler);
+        });
+        var expectedFit = placed ? SKRectI.Create(150, 100, 100, 100) : SKRectI.Create(720, 0, 480, 480);
+        Assert.Equal(expectedFit, Assert.Single(loadFits));
+        var original = (VideoLayer)theme.Spec.Background[0];
+        var player = theme.Assets.Video(original)!;
+        Assert.Equal(expectedFit, player.Destination);
+        using var renderer = new ThemeRenderer(theme, new SKSizeI(400, 100), SKRect.Create(100, 100, 400, 100));
+        using var image = renderer.Render(TestSensors.Of(), TimeSpan.Zero);
+        // Legacy contain stays centered at x=960 design pixels, outside this small output surface.
+        Pixels.AssertNear(placed ? SKColors.Red : SKColors.Black, At(image, 75, 50), 0);
+        Pixels.AssertNear(SKColors.Black, At(image, 200, 50), 0);
+        Assert.Same(player, theme.Assets.Video(original));
+    }
+
     const string Landscape = "canvas: { orientation: landscape }\n";
     static readonly SKColor[] Rgb = [SKColors.Red, SKColors.Lime, SKColors.Blue];
 

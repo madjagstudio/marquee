@@ -30,6 +30,7 @@ public sealed class MarqueeEngine : IDisposable
 
     readonly ILog _log;
     readonly IEngineServices _services;
+    readonly TimeProvider _time;
     readonly ClaudeLimitsFile? _claudeLimits; // none for a sink folder
     readonly EngineEvents _events;
     readonly EngineHandover _handover;
@@ -43,13 +44,17 @@ public sealed class MarqueeEngine : IDisposable
     bool _wanted; // Start was called and Stop wasn't, so a missing run (a start or a change that failed) starts again
     bool _live = true;
     bool _restored;
+    bool _driversChecked;
+    volatile IReadOnlyList<GpuDriverChange> _gpuDriverChanges = Array.AsReadOnly(Array.Empty<GpuDriverChange>());
     bool _disposed;
 
-    public MarqueeEngine(EngineSettings settings, ILog log, IEngineServices services)
+    public MarqueeEngine(EngineSettings settings, ILog log, IEngineServices services, TimeProvider? time = null)
     {
         _settings = settings;
         _log = log;
         _services = services;
+        _time = time ?? TimeProvider.System;
+        Sensors = new SensorStore(_time.GetUtcNow);
         _events = new EngineEvents(log);
         // A sink run renders to files, often beside the tray or in a test: restoring would put what another run saw
         // into its frames, and saving would race the tray for the file. So an engine made for a sink keeps no limits.
@@ -63,7 +68,12 @@ public sealed class MarqueeEngine : IDisposable
     public EngineSettings Settings => _settings;
 
     /// Every sensor value. It lives as long as the engine, so values and their history survive Apply.
-    public SensorStore Sensors { get; } = new();
+    public SensorStore Sensors { get; }
+
+    /// Immutable startup evidence, retained even after history is saved or this engine stops and restarts.
+    internal IReadOnlyList<GpuDriverChange> GpuDriverChanges => _gpuDriverChanges;
+    internal Task DriverCheck { get; private set; } = Task.CompletedTask;
+    internal TimeSpan DriverCheckTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
     public bool IsRunning => _run is not null;
 
@@ -76,6 +86,12 @@ public sealed class MarqueeEngine : IDisposable
     /// again; none while stopped. For a status line or the tray's menu, which have no log to show. Takes no lock, as
     /// Status doesn't.
     public IReadOnlyList<string> ProviderProblems => _run?.ProviderProblems ?? [];
+
+    /// Keys used by the current theme that have had no fresh reading for the grace period; none while stopped.
+    public IReadOnlyList<string> MissingSensorProblems => _run?.MissingSensorProblems ?? [];
+
+    /// Missing key names as an immutable snapshot for compact status text; full messages are in MissingSensorProblems.
+    public IReadOnlyList<string> MissingSensorKeys => _run?.MissingSensorKeys ?? [];
 
     /// The theme folder that settings Apply couldn't apply are waiting for (see Apply), for tests.
     internal string? WaitingForTheme
@@ -139,6 +155,12 @@ public sealed class MarqueeEngine : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_run is not null) return true;
 
+            if (!_driversChecked)
+            {
+                _driversChecked = true;
+                DriverCheck = Task.Run(CheckGpuDriversAsync);
+            }
+
             if (!_restored)
             {
                 _claudeLimits?.Restore(Sensors, DateTimeOffset.UtcNow);
@@ -152,6 +174,23 @@ public sealed class MarqueeEngine : IDisposable
 
         _events.Raise();
         return started;
+    }
+
+    async Task CheckGpuDriversAsync()
+    {
+        try
+        {
+            // WMI's enumeration timeout excludes connection setup. Bound the whole diagnostic operation without
+            // awaiting it on Start or under _gate. An uninterruptible WMI call may outlive this wait, but its late
+            // result cannot become warning context and it is never retried within this engine.
+            var changes = await Task.Run(() => Array.AsReadOnly(_services.CheckGpuDriverChanges(_log).ToArray()))
+                .WaitAsync(DriverCheckTimeout).ConfigureAwait(false);
+            _gpuDriverChanges = changes;
+        }
+        catch (Exception ex)
+        {
+            _log.Warn(Strings.GpuDriverCheckFailed(ex.Message));
+        }
     }
 
     /// `--frames N`: renders `count` frames at fixed times and says how many reached the screen. Needs
@@ -391,7 +430,7 @@ public sealed class MarqueeEngine : IDisposable
         _handover.SetScreenWanted(_live && !_paused);
         try
         {
-            _run = EngineRun.Start(this, settings, _live, _paused, _log, _services);
+            _run = EngineRun.Start(this, settings, _live, _paused, _log, _services, _time);
         }
         catch (Exception ex)
         {

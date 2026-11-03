@@ -17,6 +17,10 @@ internal static class Strings
 
     public static string StatusShowing(string theme, double fps, string screen) => Format(nameof(StatusShowing), theme, fps, screen);
 
+    public static string StatusMissingSensor(string showing, string key) => Format(nameof(StatusMissingSensor), showing, key);
+
+    public static string StatusMissingSensors(string showing, string key, int additional) => Format(nameof(StatusMissingSensors), showing, key, additional);
+
     public static string StatusPaused => Get(nameof(StatusPaused));
 
     public static string StatusWaitingForScreen => Get(nameof(StatusWaitingForScreen));

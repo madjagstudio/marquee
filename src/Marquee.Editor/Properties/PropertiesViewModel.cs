@@ -1,6 +1,8 @@
 using System.Globalization;
+using Marquee.Core.Devices;
 using Marquee.Core.Expressions;
 using Marquee.Core.Sensors;
+using Marquee.Core.Themes;
 using Marquee.Editor.Canvas;
 using Marquee.Editor.Model;
 using Marquee.Editor.Model.Values;
@@ -74,6 +76,11 @@ public sealed class PropertiesViewModel : ObservableObject
         CopyStyleCommand = new RelayCommand(() => _canvas.CopyStyle(), () => HasSelection);
         PasteStyleCommand = new RelayCommand(() => _canvas.PasteStyle(), () => CanEdit && HasSelection && _canvas.HasCopiedStyle);
         SaveAsStyleCommand = new RelayCommand(SaveAsStyle, () => CanEdit && Model is { Target: PropertyTargetKind.Widgets, Widgets.Count: 1 });
+        SetGraphScaleEnabledCommand = new RelayCommand(value =>
+        {
+            if (value is bool enabled) Write(() => Model!.SetGraphScaleEnabled(enabled));
+            Raise(nameof(GraphScaleEnabled));
+        }, _ => CanSetGraphScale);
     }
 
     /// Raised before an explicit selection change, while the rows still write to the old target.
@@ -91,6 +98,31 @@ public sealed class PropertiesViewModel : ObservableObject
     public bool IsWidgets => Target == PropertyTargetKind.Widgets;
     public bool IsStyle => Target == PropertyTargetKind.Style;
     public bool HasProperties => Model is not null;
+    Marquee.Core.Devices.Orientation? _screenOrientation;
+    public RelayCommand? SwitchScreenOrientationCommand { get; set; }
+    public bool HasScreenOrientationMismatch => Target == PropertyTargetKind.Canvas
+        && Session is { IsPaused: false, Theme: { } theme }
+        && _screenOrientation is { } screen
+        && screen.IsPortrait() != (theme.Spec.Canvas.Orientation == ThemeOrientation.Portrait);
+    public string ScreenOrientationNote => HasScreenOrientationMismatch
+        ? Strings.ScreenOrientationMismatchNote(
+            _screenOrientation!.Value.Name(),
+            Session!.Theme!.Spec.Canvas.Orientation == ThemeOrientation.Portrait ? "portrait" : "landscape")
+        : "";
+
+    public void SetScreenOrientation(Marquee.Core.Devices.Orientation? orientation)
+    {
+        _screenOrientation = orientation;
+        RefreshScreenOrientationNote();
+    }
+
+    void RefreshScreenOrientationNote()
+    {
+        Raise(nameof(HasScreenOrientationMismatch));
+        Raise(nameof(ScreenOrientationNote));
+        SwitchScreenOrientationCommand?.Refresh();
+    }
+
     public ShaderPanelViewModel? Shader
     {
         get => _shader;
@@ -141,6 +173,19 @@ public sealed class PropertiesViewModel : ObservableObject
 
     /// Whether the panel may write: a theme that can be saved, not paused.
     public bool CanEdit => _canvas.CanEdit && !_canvas.IsDragging;
+
+    public bool SupportsGraphScale => Model?.SupportsGraphScale == true;
+    public bool CanSetGraphScale => CanEdit && Model?.CanSetGraphScale == true;
+    public bool? GraphScaleEnabled
+    {
+        get => Model?.GraphScaleEnabled;
+        set
+        {
+            if (value is bool enabled && value != GraphScaleEnabled)
+                SetGraphScaleEnabledCommand.Execute(enabled);
+        }
+    }
+    public RelayCommand SetGraphScaleEnabledCommand { get; }
 
     /// The widget keys, in the catalog's order.
     public IReadOnlyList<PropertyRowViewModel> Rows
@@ -334,6 +379,7 @@ public sealed class PropertiesViewModel : ObservableObject
         var session = Session;
         var model = target ?? (session is null ? null : PropertyModel.For(session));
         _model = model;
+        RefreshScreenOrientationNote();
         Raise(nameof(Target));
         Raise(nameof(IsLayer));
         Raise(nameof(IsWidgets));
@@ -406,6 +452,10 @@ public sealed class PropertiesViewModel : ObservableObject
             Shader = null;
         }
         Raise(nameof(CanEdit));
+        Raise(nameof(SupportsGraphScale));
+        Raise(nameof(CanSetGraphScale));
+        Raise(nameof(GraphScaleEnabled));
+        SetGraphScaleEnabledCommand.Refresh();
         ClearOverridesCommand.Refresh();
         SplitIntoSpansCommand.Refresh();
         CopyStyleCommand.Refresh();

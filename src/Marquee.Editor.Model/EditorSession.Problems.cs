@@ -21,8 +21,7 @@ public sealed partial class EditorSession
             return loaded.Theme.Warnings.Select(warning => new LayoutProblem(IssueSeverity.Warning, warning, 0, null, null)).ToList();
 
         var errors = new List<ThemeException>();
-        var text = document.Text.StartsWith('\uFEFF') ? document.Text[1..] : document.Text;
-        LayoutParser.Parse(text, errors);
+        LayoutParser.Parse(document.Text, errors);
         // The load can fail past the parser too (a theme's assets), with the one error it gave.
         var found = errors.Count > 0 ? errors.Select(e => (e.Reason, e.Line)) : error is null ? [] : [(error.Reason, error.Line)];
         return found.Select(e => Problem(document, e.Reason, e.Line)).ToList();

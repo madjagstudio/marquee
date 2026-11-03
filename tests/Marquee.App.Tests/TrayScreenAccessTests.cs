@@ -1,5 +1,6 @@
 using System.Security.AccessControl;
 using Marquee.Host;
+using Marquee.Tests.TestSupport;
 
 namespace Marquee.App.Tests;
 
@@ -11,7 +12,7 @@ public class TrayScreenAccessTests
     public void A_marker_marquee_run_may_not_open_counts_as_held()
     {
         // As an unelevated `marquee run` sees the elevated tray's marker: there, but refused.
-        var name = $@"Local\Marquee-Test-Screen-{Guid.NewGuid():N}";
+        var name = new TestKernelNames().Local("Screen");
         var nobody = new MutexSecurity();
         nobody.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
         using var elevated = MutexAcl.Create(false, name, out _, nobody);

@@ -4,6 +4,7 @@
              xmlns:local="clr-namespace:Marquee.Editor.Properties"
              xmlns:controls="clr-namespace:Marquee.Editor.Controls"
              xmlns:gradients="clr-namespace:Marquee.Editor.Gradients"
+             xmlns:schema="clr-namespace:Marquee.Core.Themes.Schema;assembly=Marquee.Core"
              xmlns:res="clr-namespace:Marquee.Editor.Resources">
     <UserControl.Resources>
         <ResourceDictionary>
@@ -513,8 +514,22 @@
                             <TextBlock Style="{StaticResource Label}" Width="Auto" FontWeight="SemiBold" />
                         </DockPanel>
                     </Expander.Header>
-                    <ItemsControl ItemsSource="{Binding Children}" ItemTemplateSelector="{StaticResource Templates}" Margin="12,0,0,0"
-                                  Focusable="False" />
+                    <StackPanel Margin="12,0,0,0">
+                        <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Choice}"
+                                  ToolTip="{x:Static res:Strings.NamedStyleTip}" Margin="0,2">
+                            <ComboBox.Style>
+                                <Style TargetType="ComboBox" BasedOn="{StaticResource Combo}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Row.Kind}" Value="{x:Static schema:SchemaKind.Style}">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ComboBox.Style>
+                        </ComboBox>
+                        <ItemsControl ItemsSource="{Binding Children}" ItemTemplateSelector="{StaticResource Templates}" Focusable="False" />
+                    </StackPanel>
                 </Expander>
             </DataTemplate>
 
@@ -586,6 +601,20 @@
                     <Button ToolTip="{x:Static res:Strings.LayerKindTip}" Content="{x:Static res:Strings.BackgroundGallery}" Command="{Binding BackgroundGalleryCommand}" IsEnabled="{Binding CanEdit}" />
                 </DockPanel>
                 <ItemsControl x:Name="BasicsRows" ItemsSource="{Binding Basics}" ItemTemplateSelector="{StaticResource Templates}" Focusable="False" />
+                <StackPanel x:Name="ScreenOrientationWarning" Margin="0,6"
+                            Visibility="{Binding HasScreenOrientationMismatch, Converter={StaticResource Visible}}">
+                    <TextBlock x:Name="ScreenOrientationNote" Text="{Binding ScreenOrientationNote}"
+                               TextWrapping="Wrap" Foreground="{StaticResource Warning}" />
+                    <Button x:Name="SwitchScreenOrientationButton" Margin="0,4,0,0"
+                            HorizontalAlignment="Left"
+                            Content="{x:Static res:Strings.SwitchScreenOrientation}"
+                            ToolTip="{x:Static res:Strings.SwitchScreenOrientationTip}"
+                            Command="{Binding SwitchScreenOrientationCommand}" />
+                </StackPanel>
+                <CheckBox x:Name="ShowScaleControl" Content="{x:Static res:Strings.ShowScale}"
+                          ToolTip="{x:Static res:Strings.ShowScaleTip}" Margin="0,4"
+                          Visibility="{Binding SupportsGraphScale, Converter={StaticResource Visible}}"
+                          IsEnabled="{Binding CanSetGraphScale}" IsChecked="{Binding GraphScaleEnabled, Mode=TwoWay}" />
                 <Button Content="{x:Static res:Strings.SaveAsModule}" ToolTip="{x:Static res:Strings.SaveAsModuleTip}" Command="{Binding SaveModuleCommand}" Visibility="{Binding IsWidgets, Converter={StaticResource Visible}}" Margin="0,6" />
                 <ContentControl Style="{StaticResource OptionalContent}" Content="{Binding RulesList}" Focusable="False">
                     <ContentControl.ContentTemplate>

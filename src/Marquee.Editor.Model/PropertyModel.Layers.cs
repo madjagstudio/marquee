@@ -20,6 +20,7 @@ public sealed partial class PropertyModel
     static readonly (PlainSection Section, string Title)[] PlainSections =
     [
         (PlainSection.Text, "Text"),
+        (PlainSection.ScaleAndGridlines, ModuleText.Get("ScaleAndGridlines")),
         (PlainSection.FillAndBorder, "Fill and border"),
         (PlainSection.Effects, "Effects"),
         (PlainSection.Position, "Position"),

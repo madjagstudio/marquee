@@ -57,17 +57,22 @@ static class SpanParser
     /// A box key written in a span's own style is a mistake, and an error, which names every one at once. A named style
     /// may be a widget's as well as a span's, so the box keys it or an `extends` brings in are left out instead, without
     /// a word: the widget's own style has them.
-    static StyleSpec Style(YamlNode node, string widget, StyleTable styles)
+    static StyleSpec Style(YamlNode node, string widget, StyleTable styles) =>
+        LetterStyle(node, styles, "style", (list, count) =>
+            $"A span's style can't set {list}: the {widget}'s own style sets {(count == 1 ? "it" : "them")} for all of its spans");
+
+    /// Shared letter-only style resolution: reject directly written box keys and project them out of named styles.
+    internal static StyleSpec LetterStyle(YamlNode node, StyleTable styles, string what, Func<string, int, string> boxError)
     {
         if (node is YamlMappingNode map
             && map.Children.Keys.Where(k => k is YamlScalarNode { Value: { } key } && BoxKeys.Contains(key)).ToList() is { Count: > 0 } box)
         {
             var names = box.Select(k => $"'{((YamlScalarNode)k).Value}'").ToList();
             var list = names.Count == 1 ? names[0] : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}";
-            throw Yaml.Error(box[0], $"A span's style can't set {list}: the {widget}'s own style sets {(names.Count == 1 ? "it" : "them")} for all of its spans");
+            throw Yaml.Error(box[0], boxError(list, names.Count));
         }
 
-        return styles.Reference(node, "style") with
+        return styles.Reference(node, what) with
         {
             Fill = null,
             Track = null,

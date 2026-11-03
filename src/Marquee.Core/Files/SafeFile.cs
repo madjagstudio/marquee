@@ -307,7 +307,11 @@ public static partial class SafeFile
         {
             var length = GetLongPathName(path, buffer, buffer.Length);
             if (length == 0)
-                throw new IOException($"Can't read {path}'s long name: {Marshal.GetPInvokeErrorMessage(Marshal.GetLastPInvokeError())}");
+            {
+                var error = Marshal.GetLastPInvokeError();
+                throw new IOException($"Can't read {path}'s long name: {Marshal.GetPInvokeErrorMessage(error)}",
+                    unchecked((int)0x80070000) | error);
+            }
             if (length < buffer.Length) return Plain(new string(buffer, 0, length));
             buffer = new char[length];
         }

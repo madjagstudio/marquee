@@ -18,15 +18,26 @@ sealed class TempDir : IDisposable
         return path;
     }
 
+    /// Retries for up to 2 s, then leaves the folder: an exe a test just ran stays locked for a moment after it exits
+    /// (Windows reports that as access denied, not as in use), and %TEMP% is cleaned eventually. A failed cleanup
+    /// never fails the test.
     public void Dispose()
     {
-        try
+        for (var attempt = 0; attempt < 20; attempt++)
         {
-            Directory.Delete(Path, recursive: true);
-        }
-        catch (IOException)
-        {
-            // Something still has a file open; %TEMP% is cleaned eventually.
+            try
+            {
+                Directory.Delete(Path, recursive: true);
+                return;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(100);
+            }
         }
     }
 }

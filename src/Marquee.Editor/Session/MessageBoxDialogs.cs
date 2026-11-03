@@ -72,6 +72,19 @@ public sealed class MessageBoxDialogs : IEditorDialogs
         return dialog.Rearrange;
     }
 
+    internal const MessageBoxResult SwitchScreenOrientationDefault = MessageBoxResult.No;
+
+    public bool AskSwitchScreenOrientation(string screenOrientation, string themeOrientation)
+    {
+        var text = Strings.SwitchScreenOrientationQuestion(screenOrientation, themeOrientation);
+        var result = Owner() is { } owner
+            ? MessageBox.Show(owner, text, Strings.AppName, MessageBoxButton.YesNo,
+                MessageBoxImage.Question, SwitchScreenOrientationDefault)
+            : MessageBox.Show(text, Strings.AppName, MessageBoxButton.YesNo,
+                MessageBoxImage.Question, SwitchScreenOrientationDefault);
+        return result == MessageBoxResult.Yes;
+    }
+
     public string? PickLayerFile(LayerKindChoice kind) => PickImportFile(kind switch
     {
         LayerKindChoice.Image => AssetKind.Image,

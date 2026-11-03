@@ -6,6 +6,7 @@ using Marquee.Core.Themes;
 using Marquee.Core.Themes.Parsing;
 using Marquee.Core.Themes.Schema;
 using Marquee.Core.Tests.TestSupport;
+using SkiaSharp;
 
 namespace Marquee.Core.Tests;
 
@@ -38,6 +39,7 @@ public class ThemeSchemaDriftTests
             ["gauge.needle"] = DialParser.NeedleKeys,
             ["gauge.ticks"] = DialParser.TickKeys,
             ["graph.grid"] = GraphParser.GridKeys,
+            ["graph.scale"] = GraphParser.ScaleKeys,
             ["graph.series"] = GraphParser.SeriesKeys,
             ["donut.slice"] = DonutParser.SliceKeys,
         };
@@ -139,6 +141,18 @@ public class ThemeSchemaDriftTests
         {
             var omitted = Layouts.Parse(place.Layout(place.Base(key.Name)));
             var written = Layouts.Parse(place.Layout(place.With(key.Name, Default(key))));
+            // Background position stays implicit in the model. Compare its resolved default, then normalise only
+            // this field for the structural check; explicit placement intentionally differs from missing placement.
+            if (place.Block.Id.StartsWith("layer.", StringComparison.Ordinal) && key.Name == "at")
+            {
+                var implicitLayer = Assert.Single(omitted.Background);
+                var explicitLayer = Assert.Single(written.Background);
+                Assert.Null(implicitLayer.At);
+                Assert.Equal(SKPoint.Empty, explicitLayer.At);
+                var canvas = SKRect.Create(7, 11, 1920, 480);
+                Assert.Equal(implicitLayer.ResolveBounds(canvas), explicitLayer.ResolveBounds(canvas));
+                omitted = omitted with { Background = new List<BackgroundLayer> { implicitLayer with { At = explicitLayer.At } } };
+            }
             var difference = Record.Exception(() => Structural.Equal(omitted, written));
             Assert.True(difference is null,
                 $"{place.Block.Id}.{key.Name}: leaving it out isn't the same as writing its default {key.Default}: {difference?.Message}");
@@ -384,6 +398,10 @@ public class ThemeSchemaDriftTests
         Assert.Equal(SpanParser.BoxKeys.Order(), ThemeSchema.Style.Keys.Select(k => k.Name).Except(keys).Order());
     }
 
+    [Fact]
+    public void Scale_label_style_keys_are_the_spans_letter_keys() =>
+        Assert.Equal(SpanParser.TextKeys.Append("extends").Order(), ThemeSchema.GraphScale.Key("label_style")!.StyleKeys.Order());
+
     /// A style written in place where only some style keys may go, such as a span's, takes each of them and refuses
     /// every other.
     [Fact]
@@ -618,6 +636,9 @@ public class ThemeSchemaDriftTests
                 case "graph.grid":
                     layout["widgets"] = new JsonArray(Widget("graph", ("source", "cpu.load"), ("grid", probe)));
                     break;
+                case "graph.scale":
+                    layout["widgets"] = new JsonArray(Widget("graph", ("source", "cpu.load"), ("scale", probe)));
+                    break;
                 case "graph.series":
                     layout["widgets"] = new JsonArray(Widget("graph", ("series", new JsonArray(probe))));
                     break;
@@ -699,8 +720,8 @@ public class ThemeSchemaDriftTests
     {
         SchemaKind.Number or SchemaKind.Integer => JsonValue.Create(double.Parse(key.Default!, CultureInfo.InvariantCulture)),
         SchemaKind.Boolean => JsonValue.Create(key.Default == "true"),
-        // A list's default, such as a radial gradient's `[0.5, 0.5]`, is written as YAML's flow form, which is JSON.
-        SchemaKind.List => JsonNode.Parse(key.Default!)!,
+        // A list or pair default is written as YAML's flow form, which is JSON.
+        SchemaKind.List or SchemaKind.Point or SchemaKind.Size => JsonNode.Parse(key.Default!)!,
         _ => JsonValue.Create(key.Default!),
     };
 

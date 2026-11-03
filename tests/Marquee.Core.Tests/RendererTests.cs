@@ -1,4 +1,5 @@
 using Marquee.Core.Sensors;
+using Marquee.Core.Rendering;
 using Marquee.Core.Tests.TestSupport;
 using SkiaSharp;
 
@@ -6,6 +7,48 @@ namespace Marquee.Core.Tests;
 
 public class RendererTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Placed_backgrounds_follow_the_widget_view_while_implicit_layers_keep_output_framing(bool crop)
+    {
+        using var folder = new TempTheme("""
+            canvas: { orientation: landscape }
+            background:
+              - { fill: "#FFFFFF", at: [0, 0], size: [1920, 480] }
+              - fill: { linear: ["#FF0000", "#0000FF"] }
+              - { fill: "#00FF00", at: [100, 100], size: [100, 40] }
+            widgets:
+              - { type: shape, shape: rect, at: [150, 110], size: [10, 10], style: { fill: "#FFFFFF" } }
+            """);
+        using var theme = folder.Load();
+        using var renderer = new ThemeRenderer(theme, new SKSizeI(960, 240), crop ? SKRect.Create(100, 100, 480, 120) : null);
+        using var image = renderer.Render(TestSensors.Of(), TimeSpan.Zero);
+        // The implicit gradient still spans 960 output pixels even with a nonzero design view box.
+        Pixels.AssertNear(new SKColor(127, 0, 128), At(image, 480, 200), 2);
+        Pixels.AssertNear(SKColors.Blue, At(image, 959, 239), 2);
+        Pixels.AssertNear(SKColors.Lime, At(image, crop ? 20 : 55, crop ? 20 : 55), 0);
+        Pixels.AssertNear(SKColors.White, At(image, crop ? 110 : 77, crop ? 30 : 57), 0);
+        Pixels.AssertNear(new SKColor(175, 0, 80), At(image, 300, 100), 2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_image_without_placement_fits_output_pixels_while_an_explicit_box_fits_design_pixels(bool placed)
+    {
+        using var folder = new TempTheme("canvas: { orientation: landscape }\nbackground:\n  - image: marker.png\n" +
+            (placed ? "    at: [0, 0]\n" : ""));
+        using (var marker = Images.Landscape(SKColors.Red))
+        using (var png = marker.Encode(SKEncodedImageFormat.Png, 100))
+            folder.AddFile("marker.png", png.ToArray());
+        using var theme = folder.Load();
+        using var renderer = new ThemeRenderer(theme, new SKSizeI(400, 100), SKRect.Create(100, 100, 400, 100));
+        using var image = renderer.Render(TestSensors.Of(), TimeSpan.Zero);
+        Pixels.AssertNear(placed ? SKColors.Black : SKColors.Red, At(image, 5, 5), 0);
+        Pixels.AssertNear(SKColors.Black, At(image, 30, 30), 0);
+    }
+
     const string Landscape = "canvas: { orientation: landscape }\n";
 
     static SKImage Render(string layout, params (string, object)[] values) => Frames.Render(layout, TestSensors.Of(values));

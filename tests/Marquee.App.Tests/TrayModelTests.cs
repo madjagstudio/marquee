@@ -45,6 +45,138 @@ public sealed class TrayModelTests : IDisposable
 
     TrayMenuItem Item(string key) => Item(Model.BuildMenu(), key);
 
+    const string MissingTemperature = "No reading for 'gpu.temp' from lhm (LibreHardwareMonitor) for 30 seconds; the current theme uses this key.";
+
+    void Missing(params string[] problems)
+    {
+        _engine.MissingSensorProblems = problems;
+        _engine.MissingSensorKeys = problems.Select(problem => problem.Split('\'')[1]).ToArray();
+        _engine.Problems = problems;
+    }
+
+    [Fact]
+    public void Missing_readings_show_key_and_source_then_clear_without_balloons()
+    {
+        _engine.Showing(Theme("installed", "example-landscape"));
+        var showing = Model.StatusLine;
+        Missing(MissingTemperature);
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal("No gpu.temp reading — " + showing, Model.StatusLine);
+            foreach (var text in new[] { Model.StatusLine, Model.Tooltip, Item(MenuKeys.Status).Text, Item(MenuKeys.Problem).Text })
+            {
+                Assert.Contains("gpu.temp", text);
+                if (text == Item(MenuKeys.Problem).Text) Assert.Contains("lhm (LibreHardwareMonitor)", text);
+            }
+            Assert.True(Model.Tooltip.Length <= 127);
+            Assert.True(Item(MenuKeys.Status).Text.Length <= TrayModel.MenuTextLimit);
+            Assert.True(Item(MenuKeys.Problem).Text.Length <= TrayModel.MenuTextLimit);
+            Assert.False(Item(MenuKeys.Problem).Enabled);
+        }
+
+        Missing();
+        Assert.Equal(showing, Model.StatusLine);
+        Assert.Equal(showing, Item(MenuKeys.Status).Text);
+        Assert.Equal(Strings.Tooltip(showing), Model.Tooltip);
+        Assert.DoesNotContain(Model.BuildMenu(), item => item.Key == MenuKeys.Problem);
+        Assert.Empty(_host.Balloons);
+    }
+
+    [Fact]
+    public void Multiple_missing_readings_summarize_the_first_and_keep_each_problem_once()
+    {
+        _engine.Showing(Theme("installed", "example-landscape"));
+        var showing = Model.StatusLine;
+        Missing(MissingTemperature, "No reading for 'gpu.clock' from lhm", "No reading for 'gpu.power' from lhm");
+        _engine.ThemeError = "bad edit";
+        _engine.Problems = ["Theme error: bad edit", "ClaudeUsage failed: not found", .. _engine.MissingSensorProblems];
+
+        Assert.Equal("No gpu.temp reading (+2 more) — " + showing, Model.StatusLine);
+        foreach (var text in new[] { Model.StatusLine, Model.Tooltip, Item(MenuKeys.Status).Text })
+        {
+            Assert.Contains("(+2 more)", text);
+            Assert.Contains("example-landscape", text);
+            Assert.Contains("30 fps", text);
+            Assert.DoesNotContain("…", text);
+        }
+        var rows = Model.BuildMenu().Where(item => item.Key == MenuKeys.Problem).ToArray();
+        Assert.Equal(5, rows.Length);
+        Assert.Equal("Theme error: bad edit", rows[0].Text);
+        Assert.Equal("ClaudeUsage failed: not found", rows[1].Text);
+        Assert.Contains("gpu.temp", rows[2].Text);
+        Assert.Contains("gpu.clock", rows[3].Text);
+        Assert.Contains("gpu.power", rows[4].Text);
+        Assert.All(rows, row => Assert.True(row.Text.Length <= TrayModel.MenuTextLimit));
+        Assert.Empty(_host.Balloons);
+    }
+
+    [Fact]
+    public void Long_missing_keys_are_bounded_in_the_menu_and_tooltip()
+    {
+        _engine.Showing(Theme("installed", "example-landscape"));
+        var problem = "No reading for 'custom." + new string('x', 200) + "' from HTTP";
+        Missing(problem);
+
+        Assert.StartsWith("No custom." + new string('x', 200) + " reading", Model.StatusLine);
+        Assert.Equal(127, Model.Tooltip.Length);
+        foreach (var row in Model.BuildMenu().Where(item => item.Key is MenuKeys.Status or MenuKeys.Problem))
+        {
+            Assert.Equal(TrayModel.MenuTextLimit, row.Text.Length);
+            Assert.StartsWith(row.Key == MenuKeys.Status ? "No custom." : "No reading for 'custom.", row.Text);
+            Assert.EndsWith("…", row.Text);
+        }
+    }
+
+    [Theory]
+    [InlineData("no-theme", "Not showing anything")]
+    [InlineData("paused", "Paused: the screen is free for other programs")]
+    [InlineData("busy", "L-Connect is using the screen")]
+    [InlineData("waiting", "Waiting for the screen")]
+    [InlineData("failed", "Not showing: the theme didn't load")]
+    public void Missing_readings_do_not_override_higher_priority_engine_states(string state, string expected)
+    {
+        _engine.Showing(Theme("installed", "example-landscape"));
+        Missing(MissingTemperature);
+        switch (state)
+        {
+            case "no-theme": _engine.Settings = null; break;
+            case "paused": _engine.IsPaused = true; break;
+            case "busy": _engine.RaiseScreenBusy(new ScreenBusyInfo(LConnectState.Service, HandoverAction.None, CanTakeOver: true)); break;
+            case "waiting": _engine.IsRunning = false; break;
+            case "failed": _engine.IsRunning = false; _engine.ThemeError = "bad theme"; break;
+        }
+
+        Assert.Equal(expected, Model.StatusLine);
+        Assert.Equal(expected, Item(MenuKeys.Status).Text);
+        Assert.Contains("gpu.temp", Item(MenuKeys.Problem).Text);
+    }
+
+    [Fact]
+    public async Task Missing_readings_do_not_override_download_or_install_progress()
+    {
+        _engine.Showing(Theme("installed", "example-landscape"));
+        Missing(MissingTemperature);
+        await Model.CheckForUpdates().WaitAsync(Wait.Timeout);
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _updates.GitHub.HoldInstallerHalfway = hold;
+        var install = Model.InstallUpdate(_updates.Updates.Offer!);
+        try
+        {
+            Assert.True(await Wait.UntilAsync(() => Model.StatusLine == "Downloading Marquee 0.2.0… 50%"));
+            hold.TrySetResult();
+            Assert.True(await Wait.UntilAsync(() => !_updates.Processes.Started.IsEmpty));
+            Assert.Equal("Installing Marquee 0.2.0…", Model.StatusLine);
+        }
+        finally
+        {
+            hold.TrySetResult();
+            if (await Wait.UntilAsync(() => !_updates.Processes.Started.IsEmpty)) _updates.Processes.Last.Exit(0);
+            await install.WaitAsync(Wait.Timeout);
+        }
+        Assert.StartsWith("No gpu.temp reading", Model.StatusLine);
+    }
+
     [Fact]
     public async Task Waking_reopens_once_on_the_engine_worker_and_drops_signals_while_one_is_queued()
     {

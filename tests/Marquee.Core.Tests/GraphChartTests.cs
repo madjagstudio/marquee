@@ -275,6 +275,33 @@ public class GraphChartTests
 
     // ---- Snapshots ----
 
+    [Theory]
+    [InlineData("line", "")]
+    [InlineData("area", "")]
+    [InlineData("columns", "")]
+    [InlineData("line", "grid: { lines: 3, color: '#808080', width: 2 }")]
+    [InlineData("area", "grid: { lines: 3, color: '#808080', width: 2 }")]
+    [InlineData("columns", "grid: { lines: 3, color: '#808080', width: 2 }")]
+    public void Absent_and_disabled_scale_render_identically(string kind, string grid)
+    {
+        var graph = $$"""
+              - type: graph
+                at: [20, 20]
+                size: [300, 120]
+                source: cpu.load
+                points: 2
+                kind: {{kind}}
+                {{grid}}
+                style: { color: "#36D1DC", track: "#101828", radius: 20 }
+            """;
+        var store = History(("cpu.load", [25, 75]));
+        using var absent = Render(store, graph);
+        using var disabled = Render(store, graph + "\n    scale: { enabled: false, gridlines: 20 }\n");
+        using var a = SKBitmap.FromImage(absent);
+        using var b = SKBitmap.FromImage(disabled);
+        Assert.True(a.Pixels.SequenceEqual(b.Pixels));
+    }
+
     static readonly double[] Wave = [22, 30, 41, 38, 52, 61, 58, 70, 66, 74, 81, 77, 63, 55, 49, 57, 68, 79, 88, 84, 72, 60, 51, 45, 53, 64, 71, 69, 76, 83];
     static readonly double[] Low = [18, 21, 25, 24, 30, 34, 31, 28, 26, 33, 38, 42, 40, 35, 31, 29, 34, 39, 45, 43, 37, 32, 30, 27, 29, 35, 41, 44, 40, 36];
 

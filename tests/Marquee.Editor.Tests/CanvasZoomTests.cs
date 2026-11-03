@@ -189,5 +189,6 @@ public class CanvasZoomTests
         Assert.False(editor.Session.CanUndo);
         Assert.Equal(0, editor.Session.History.Count);
         Assert.Equal(saveState, editor.Workspace.Autosaver.State);
+        Assert.Equal(TestEnvironment.Layout, File.ReadAllText(editor.Session.LayoutPath));
     });
 }

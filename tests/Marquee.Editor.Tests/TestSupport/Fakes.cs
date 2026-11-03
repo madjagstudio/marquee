@@ -79,6 +79,16 @@ sealed class FakeDialogs : IEditorDialogs
     }
 
     public bool? RearrangeAnswer { get; set; }
+    public bool SwitchScreenAnswer { get; set; }
+    public Action? BeforeSwitchScreenAnswer { get; set; }
+    public List<(string Screen, string Theme)> SwitchScreenQuestions { get; } = [];
+    public bool AskSwitchScreenOrientation(string screenOrientation, string themeOrientation)
+    {
+        SwitchScreenQuestions.Add((screenOrientation, themeOrientation));
+        BeforeSwitchScreenAnswer?.Invoke();
+        return SwitchScreenAnswer;
+    }
+
     public List<string> RearrangeQuestions { get; } = [];
     public Dictionary<LayerKindChoice, string?> LayerFileAnswers { get; } = [];
     public string? PickLayerFile(LayerKindChoice kind) => LayerFileAnswers.GetValueOrDefault(kind);

@@ -80,6 +80,8 @@ static class ThemeCommand
             ThemeSharingFailure.AlreadyExists => export ? Strings.ThemeExportExists : Strings.ThemeImportExists,
             ThemeSharingFailure.InUse => export ? Strings.ThemeExportInUse : Strings.ThemeImportInUse,
             ThemeSharingFailure.ImportRunning => Strings.ThemeImportRunning,
+            ThemeSharingFailure.AccessDenied => Strings.ThemeAccessDenied,
+            ThemeSharingFailure.TemporarilyLocked => Strings.ThemeTemporarilyLocked,
             ThemeSharingFailure.UnsafePath => Strings.ThemeUnsafePath,
             ThemeSharingFailure.Elevated => Strings.ThemeElevated,
             ThemeSharingFailure.InvalidTheme => Strings.ThemeInvalid,

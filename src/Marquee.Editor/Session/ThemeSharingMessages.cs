@@ -19,6 +19,8 @@ public static class ThemeSharingMessages
             ThemeSharingFailure.AlreadyExists => Strings.ThemeSharingAlreadyExists,
             ThemeSharingFailure.InUse => Strings.ThemeSharingInUse,
             ThemeSharingFailure.ImportRunning => Strings.ThemeSharingImportRunning,
+            ThemeSharingFailure.AccessDenied => Strings.ThemeSharingAccessDenied,
+            ThemeSharingFailure.TemporarilyLocked => Strings.ThemeSharingTemporarilyLocked,
             ThemeSharingFailure.UnsafePath => Strings.ThemeSharingUnsafePath,
             ThemeSharingFailure.Elevated => Strings.ThemeSharingElevated,
             ThemeSharingFailure.InvalidTheme => Strings.ThemeSharingInvalidTheme,

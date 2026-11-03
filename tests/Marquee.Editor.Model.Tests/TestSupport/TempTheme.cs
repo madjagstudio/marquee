@@ -11,7 +11,7 @@ sealed class TempTheme : IDisposable
 
     TempTheme()
     {
-        Folder = Path.Combine(Path.GetTempPath(), "marquee-editor-" + Guid.NewGuid().ToString("N")[..8]);
+        Folder = Path.Combine(Path.GetTempPath(), "marquee-editor-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Folder);
     }
 

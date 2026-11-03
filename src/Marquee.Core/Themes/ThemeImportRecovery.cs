@@ -12,18 +12,22 @@ public static class ThemeImportRecovery
 
     /// An existence lock, released by the OS even on a crash and disposable on any thread. Imports hold it through
     /// cleanup; recovery skips a busy root so opening a theme picker cannot delete a live import's staging files.
-    public static IDisposable? TryLockRoot(string root)
+    public static IDisposable? TryLockRoot(string root) => TryLockRoot(root, CreateMutex);
+
+    internal static IDisposable? TryLockRoot(string root, Func<string, (Mutex Handle, bool CreatedNew)> createMutex)
     {
         var path = SafeFile.LongPath(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root))).ToUpperInvariant();
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
-        try
-        {
-            var mutex = new Mutex(false, @"Local\Marquee.ThemeImports." + key, out var created);
-            if (created) return mutex;
-            mutex.Dispose();
-            return null;
-        }
-        catch (UnauthorizedAccessException) { return null; }
+        var (mutex, created) = createMutex(@"Local\Marquee.ThemeImports." + key);
+        if (created) return mutex;
+        mutex.Dispose();
+        return null;
+    }
+
+    static (Mutex Handle, bool CreatedNew) CreateMutex(string name)
+    {
+        var mutex = new Mutex(false, name, out var createdNew);
+        return (mutex, createdNew);
     }
 
     public static void Recover(string root)
@@ -41,8 +45,7 @@ public static class ThemeImportRecovery
                 try { RecoverOne(root, work); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // A locked or unsafe tree is left for the next time Marquee looks up or lists themes,
-                    // never followed or partly restored.
+                    // Leave locked or unsafe trees intact; never follow them or partly restore them.
                 }
             }
         }

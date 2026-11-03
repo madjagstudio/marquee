@@ -32,7 +32,7 @@ static partial class BackgroundParser
     // The keys a layer accepts: one of Kinds, which says what the layer is, and the others, some of which only apply to
     // some kinds. ThemeSchema describes each, and its drift test reads these lists.
     internal static readonly string[] Kinds = ["fill", "image", "shader", "video"];
-    internal static readonly string[] LayerKeys = [.. Kinds, "fit", "uniforms", "scale", "opacity", "blend", "hidden", "locked", "name"];
+    internal static readonly string[] LayerKeys = [.. Kinds, "fit", "uniforms", "scale", "opacity", "blend", "hidden", "locked", "name", "at", "size", "rotate"];
 
     internal static readonly (string Key, string[] Kinds)[] KindOnly =
         [("fit", ["image", "video"]), ("uniforms", ["shader"]), ("scale", ["shader"])];
@@ -78,13 +78,26 @@ static partial class BackgroundParser
         var fields = Yaml.Map(node, "background layer", LayerKeys);
         return Content(fields) with
         {
+            At = fields.Optional("at") is { } at ? Yaml.Pair(at, "at") : null,
+            Size = fields.Optional("size") is { } size ? Size(size) : null,
+            Rotate = fields.Optional("rotate") is { } rotate ? Yaml.Float(rotate, "rotate", -WidgetParser.MaxRotate, WidgetParser.MaxRotate) : 0,
             Hidden = fields.Optional("hidden") is { } hidden && Yaml.Bool(hidden, "hidden"),
             Locked = fields.Optional("locked") is { } locked && Yaml.Bool(locked, "locked"),
             Name = fields.Optional("name") is { } name ? NameParser.Parse(name) : null,
         };
     }
 
-    /// The layer's kind and how it draws: every key but hidden, locked and name.
+    static SKSize Size(YamlNode node)
+    {
+        var pair = Yaml.List(node, "background layer size");
+        if (pair.Count != 2)
+            throw Yaml.Error(node, "background layer size must have two numbers");
+        return new SKSize(
+            Yaml.Float(pair[0], "background layer width", 1, BackgroundLayer.MaxDimension),
+            Yaml.Float(pair[1], "background layer height", 1, BackgroundLayer.MaxDimension));
+    }
+
+    /// The layer's content, opacity and blend, before common geometry and editor metadata.
     static BackgroundLayer Content(Fields fields)
     {
         var what = fields.What;

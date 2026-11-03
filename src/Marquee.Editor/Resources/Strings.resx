@@ -19,6 +19,34 @@
     <value>Marquee Theme Editor</value>
     <comment>The editor's name, as message box titles show it.</comment>
   </data>
+  <data name="SwitchScreenOrientationQuestion" xml:space="preserve">
+    <value>This theme is {1}, but your screen is set up as {0}, so it will show small. Have you mounted the screen {2}? If you choose Yes, the screen setting changes to {1}.</value>
+    <comment>{0} is the screen orientation, {1} the theme orientation, and {2} the physical mounting word (vertically or horizontally). No is the default answer.</comment>
+  </data>
+  <data name="ScreenMountVertical" xml:space="preserve">
+    <value>vertically</value>
+  </data>
+  <data name="ScreenOrientationMismatchNote" xml:space="preserve">
+    <value>This theme is {1}, but your screen is set up as {0}, so it will show small. Change the screen setting only if the screen is mounted {2}.</value>
+    <comment>{0} is the screen orientation, {1} the theme orientation, and {2} the physical mounting word (vertically or horizontally).</comment>
+  </data>
+  <data name="SwitchScreenOrientation" xml:space="preserve">
+    <value>Change screen setting…</value>
+  </data>
+  <data name="SwitchScreenOrientationTip" xml:space="preserve">
+    <value>Asks how the screen is mounted before changing the setting.</value>
+  </data>
+  <data name="ScreenMountHorizontal" xml:space="preserve">
+    <value>horizontally</value>
+  </data>
+  <data name="SwitchScreenOrientationSucceeded" xml:space="preserve">
+    <value>Screen setting changed to {0}.</value>
+    <comment>{0} is the new screen orientation setting.</comment>
+  </data>
+  <data name="SwitchScreenOrientationFailed" xml:space="preserve">
+    <value>Couldn't change the screen orientation setting: {0}</value>
+    <comment>{0} is the reason the config write failed.</comment>
+  </data>
   <data name="WindowTitle" xml:space="preserve">
     <value>{0} – Marquee Theme Editor</value>
     <comment>The window's title. {0} is the open theme's folder name.</comment>
@@ -1065,6 +1093,18 @@ Close it anyway? Your changes are kept, and offered the next time you open this 
   <data name="ExportThemeMenu" xml:space="preserve">
     <value>Export theme…</value>
   </data>
+  <data name="ExportThemeReadOnlyTip" xml:space="preserve">
+    <value>Make a copy to edit before exporting this read-only theme.</value>
+  </data>
+  <data name="ExportThemePausedTip" xml:space="preserve">
+    <value>Export is unavailable while editing is paused. Fix layout.yaml or revert to the opened version.</value>
+  </data>
+  <data name="ExportThemeBusyTip" xml:space="preserve">
+    <value>An export is already in progress. Wait for it to finish.</value>
+  </data>
+  <data name="ExportThemeDraggingTip" xml:space="preserve">
+    <value>Finish moving or resizing before exporting the theme.</value>
+  </data>
   <data name="ExportThemeTip" xml:space="preserve">
     <value>Export the current layout and the files it uses as a ZIP.</value>
   </data>
@@ -1191,6 +1231,14 @@ Close it anyway? Your changes are kept, and offered the next time you open this 
   <data name="ThemeSharingImportRunning" xml:space="preserve">
     <value>Marquee is importing or recovering themes. Try again in a moment.</value>
   </data>
+  <data name="ThemeSharingAccessDenied" xml:space="preserve">
+    <value>Access to a file, folder, or import lock was denied. Check the location and permissions shown below, then try again.</value>
+    <comment>ThemeSharingWithDetail supplies the affected path and original OS reason.</comment>
+  </data>
+  <data name="ThemeSharingTemporarilyLocked" xml:space="preserve">
+    <value>A file or folder needed for the import is temporarily locked, possibly by another program. Wait a moment and try again.</value>
+    <comment>ThemeSharingWithDetail supplies the affected path and original OS reason. The lock owner is not known.</comment>
+  </data>
   <data name="ThemeImportNameBlocked" xml:space="preserve">
     <value>The last import with this name didn't finish. Choose another name, or cancel and import again.</value>
   </data>
@@ -1231,4 +1279,6 @@ Close it anyway? Your changes are kept, and offered the next time you open this 
     <value>Transparent</value>
     <comment>Properties summary for the named transparent colour, which is fully see-through.</comment>
   </data>
+  <data name="ShowScale" xml:space="preserve"><value>Show scale</value></data>
+  <data name="ShowScaleTip" xml:space="preserve"><value>Shows endpoint values and gridlines. Change their appearance in Scale and gridlines. When enabled, scale gridlines replace the grid; switching off keeps the settings.</value></data>
 </root>

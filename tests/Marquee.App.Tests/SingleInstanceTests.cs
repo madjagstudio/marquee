@@ -1,6 +1,7 @@
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Marquee.App.Tests.TestSupport;
+using Marquee.Tests.TestSupport;
 
 namespace Marquee.App.Tests;
 
@@ -10,8 +11,8 @@ public class SingleInstanceTests
 {
     static (string Instance, string Show) UniqueNames()
     {
-        var id = Guid.NewGuid().ToString("N");
-        return ($@"Local\Marquee-Test-Tray-{id}", $@"Local\Marquee-Test-Tray-Show-{id}");
+        var names = new TestKernelNames();
+        return (names.Local("Instance"), names.Local("Show"));
     }
 
     /// A mutex nobody may open, as an unelevated start sees the elevated tray's: there, but refused.
@@ -43,8 +44,8 @@ public class SingleInstanceTests
     public void A_second_start_asks_the_first_to_open_its_menu()
     {
         var (instance, show) = UniqueNames();
-        using var first = SingleInstance.TryClaim(instance, show)!;
         using var asked = new SemaphoreSlim(0);
+        using var first = SingleInstance.TryClaim(instance, show)!;
         first.OnShowRequested(() => asked.Release());
 
         Assert.True(SingleInstance.AskFirstToShow(show));
@@ -53,6 +54,35 @@ public class SingleInstanceTests
         // It keeps listening.
         Assert.True(SingleInstance.AskFirstToShow(show));
         Assert.True(asked.Wait(Wait.Timeout));
+    }
+
+    [Fact]
+    public void Independent_instances_receive_only_their_own_show_requests()
+    {
+        var one = UniqueNames();
+        var two = UniqueNames();
+        using var firstAsked = new SemaphoreSlim(0);
+        using var secondAsked = new SemaphoreSlim(0);
+        using var second = SingleInstance.TryClaim(two.Instance, two.Show);
+        Assert.NotNull(second);
+        second.OnShowRequested(() => secondAsked.Release());
+
+        using (var first = SingleInstance.TryClaim(one.Instance, one.Show))
+        {
+            Assert.NotNull(first);
+            Assert.Null(SingleInstance.TryClaim(one.Instance, one.Show));
+            first.OnShowRequested(() => firstAsked.Release());
+
+            Assert.True(SingleInstance.AskFirstToShow(one.Show));
+            Assert.True(firstAsked.Wait(Wait.Timeout));
+            Assert.False(secondAsked.Wait(TimeSpan.FromMilliseconds(300)));
+
+            Assert.True(SingleInstance.AskFirstToShow(two.Show));
+            Assert.True(secondAsked.Wait(Wait.Timeout));
+        }
+
+        Assert.True(SingleInstance.AskFirstToShow(two.Show));
+        Assert.True(secondAsked.Wait(Wait.Timeout));
     }
 
     [Fact]

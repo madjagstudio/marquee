@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Marquee.Core.Themes.Validation;
 using Marquee.Editor.Model.Tests.TestSupport;
 using Marquee.Host;
@@ -35,6 +37,96 @@ public class ThemeImportTests
     static string[] Bytes(string root) => Directory.GetFiles(root, "*", SearchOption.AllDirectories).Order()
         .Select(p => Path.GetRelativePath(root, p) + ":" + Convert.ToBase64String(File.ReadAllBytes(p))).ToArray();
     static string[] Catalog(string root) => ThemeCatalog.List([root]).Single().Select(t => t.Name).ToArray();
+
+    // These filesystem regressions isolate root-lock normalization (covered by the real contention tests).
+    // Keep the real theme mutex, and observe that Install disposes the acquired root lease on every failure.
+    static Mutex ObserveRootLease(ThemeImport import)
+    {
+        var lease = new Mutex(false);
+        import.AcquireRootLock = _ => lease;
+        return lease;
+    }
+
+    static void AssertLeasesReleased(Mutex rootLease, string target)
+    {
+        Assert.True(rootLease.SafeWaitHandle.IsClosed);
+        using var available = ThemeLock.TryTakeForImport(target);
+        Assert.NotNull(available);
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    [InlineData(true, 1)]
+    [InlineData(false, 50)]
+    [InlineData(true, 50)]
+    [InlineData(false, 87)]
+    [InlineData(true, 87)]
+    public void Import_holds_root_and_work_folders_through_publication(bool replace, int identityError)
+    {
+        using var temp = new TempFolder();
+        var root = Directory.CreateDirectory(temp.Combine("themes")).FullName;
+        if (replace) OldTheme(root);
+        using var import = ThemeImport.Prepare(Zip(temp.Combine("theme.zip")), Validator(), () => false);
+        import.QueryIdentity = EditorNativeTests.Reader(identityError);
+        var moves = 0;
+        string? work = null;
+        import.MoveDirectory = (source, destination) =>
+        {
+            work = Assert.Single(Directory.GetDirectories(root, ".marquee-import-*"));
+            foreach (var folder in new[] { root, work })
+            {
+                Assert.Throws<IOException>(() => Directory.Move(folder, folder + "-moved"));
+                var error = Assert.Throws<IOException>(() => Directory.Delete(folder));
+                Assert.Equal(32, error.HResult & 0xFFFF);
+            }
+            moves++;
+            Directory.Move(source, destination);
+        };
+
+        var installed = import.Install(root, "mine", replace);
+
+        Assert.Equal(replace ? 2 : 1, moves);
+        Assert.Equal(Layout, File.ReadAllText(Path.Combine(installed, "layout.yaml")));
+        Assert.NotNull(work);
+        Assert.False(Directory.Exists(work)); // Cleanup could delete the work folder after releasing its hold.
+        Directory.Move(root, root + "-moved");
+        Directory.Delete(root + "-moved", recursive: true);
+    }
+
+    [Theory]
+    [InlineData(5, ThemeSharingFailure.AccessDenied)]
+    [InlineData(32, ThemeSharingFailure.TemporarilyLocked)]
+    [InlineData(33, ThemeSharingFailure.TemporarilyLocked)]
+    [InlineData(80, ThemeSharingFailure.Io)]
+    [InlineData(183, ThemeSharingFailure.Io)]
+    [InlineData(1117, ThemeSharingFailure.Io)]
+    public void Native_and_managed_errors_use_the_same_classification(int code, ThemeSharingFailure expected)
+    {
+        Assert.Equal(expected, ThemeImport.FailureForWin32Error(code));
+        var cause = new IOException("original OS reason", unchecked((int)0x80070000) | code);
+        var error = ThemeImport.FileFailure(cause, @"C:\themes\mine\layout.yaml");
+        Assert.Equal(expected, error.Failure);
+        Assert.Equal(@"C:\themes\mine\layout.yaml: original OS reason", error.Detail);
+        Assert.Same(cause, error.InnerException);
+    }
+
+    [Fact]
+    public void Native_root_creation_failure_preserves_the_native_reason_and_path()
+    {
+        using var temp = new TempFolder();
+        var root = temp.Combine("themes");
+        File.WriteAllText(root, "existing file");
+        using var import = ThemeImport.Prepare(Zip(temp.Combine("theme.zip")), Validator(), () => false);
+        import.AcquireRootLock = _ => throw new InvalidOperationException("Root creation should fail before locking.");
+        var error = Assert.Throws<ThemeSharingException>(() => import.Install(root, "mine"));
+        Assert.Equal(ThemeSharingFailure.Io, error.Failure);
+        var cause = Assert.IsType<System.ComponentModel.Win32Exception>(error.InnerException);
+        Assert.Equal(183, cause.NativeErrorCode);
+        Assert.Equal($"{root}: {cause.Message}", error.Detail);
+        Assert.Equal("existing file", File.ReadAllText(root));
+    }
 
     [Theory]
     [InlineData(false)]
@@ -102,20 +194,277 @@ public class ThemeImportTests
     }
 
     [Theory]
-    [InlineData(5)]
-    [InlineData(32)]
-    [InlineData(33)]
-    public void A_move_blocked_by_an_open_screen_file_reports_in_use(int error)
+    [InlineData(5, ThemeSharingFailure.AccessDenied)]
+    [InlineData(32, ThemeSharingFailure.TemporarilyLocked)]
+    [InlineData(33, ThemeSharingFailure.TemporarilyLocked)]
+    public void Blocked_backup_move_reports_the_actual_failure(int code, ThemeSharingFailure expected)
     {
         using var temp = new TempFolder();
         var root = temp.Combine("themes");
         var target = OldTheme(root);
         var before = Bytes(target);
         using var import = ThemeImport.Prepare(Zip(temp.Combine("theme.zip")), Validator(), () => false);
-        import.MoveDirectory = (_, _) => throw new IOException("file is open", unchecked((int)0x80070000) | error);
-        Assert.Equal(ThemeSharingFailure.InUse,
-            Assert.Throws<ThemeSharingException>(() => import.Install(root, "mine", true)).Failure);
+        var cause = new IOException("injected OS reason", unchecked((int)0x80070000) | code);
+        using var rootLease = ObserveRootLease(import);
+        import.MoveDirectory = (_, _) => throw cause;
+        var error = Assert.Throws<ThemeSharingException>(() => import.Install(root, "mine", true));
+        Assert.Equal(expected, error.Failure);
+        Assert.Contains(target, error.Detail!);
+        Assert.Contains(cause.Message, error.Detail!);
+        Assert.Same(cause, error.InnerException);
         Assert.Equal(before, Bytes(target));
+        AssertLeasesReleased(rootLease, target);
+    }
+
+    [Fact]
+    public void Unauthorized_backup_move_preserves_the_original_and_releases_leases()
+    {
+        using var temp = new TempFolder();
+        var root = temp.Combine("themes");
+        var target = OldTheme(root);
+        var before = Bytes(target);
+        using var import = ThemeImport.Prepare(Zip(temp.Combine("theme.zip")), Validator(), () => false);
+        using var rootLease = ObserveRootLease(import);
+        var cause = new UnauthorizedAccessException("injected permission reason");
+        string? backup = null;
+        import.MoveDirectory = (_, to) => { backup = to; throw cause; };
+        var error = Assert.Throws<ThemeSharingException>(() => import.Install(root, "mine", true));
+        Assert.Equal(ThemeSharingFailure.AccessDenied, error.Failure);
+        Assert.Contains($"{target} -> {backup}", error.Detail!);
+        Assert.Contains(cause.Message, error.Detail!);
+        Assert.Same(cause, error.InnerException);
+        Assert.Equal(before, Bytes(target));
+        Assert.Equal([target], Directory.GetFileSystemEntries(root));
+        AssertLeasesReleased(rootLease, target);
+    }
+
+    [Theory]
+    [InlineData(false, 5, ThemeSharingFailure.AccessDenied)]
+    [InlineData(false, 32, ThemeSharingFailure.TemporarilyLocked)]
+    [InlineData(false, 33, ThemeSharingFailure.TemporarilyLocked)]
+    [InlineData(false, 80, ThemeSharingFailure.Io)]
+    [InlineData(false, 183, ThemeSharingFailure.Io)]
+    [InlineData(false, 1117, ThemeSharingFailure.Io)]
+    [InlineData(true, 5, ThemeSharingFailure.AccessDenied)]
+    [InlineData(true, 32, ThemeSharingFailure.TemporarilyLocked)]
+    [InlineData(true, 33, ThemeSharingFailure.TemporarilyLocked)]
+    [InlineData(true, 1117, ThemeSharingFailure.Io)]
+    public void Failed_publication_is_classified_restores_contents_and_allows_retry(
+        bool replace, int code, ThemeSharingFailure expected)
+    {
+        using var temp = new TempFolder();
+        var root = temp.Combine("themes");
+        var target = replace ? OldTheme(root) : Path.Combine(root, "mine");
+        var before = replace ? Bytes(target) : [];
+        using var import = ThemeImport.Prepare(Zip(temp.Combine("theme.zip")), Validator(), () => false);
+        using var rootLease = ObserveRootLease(import);
+        var cause = new IOException("injected publication reason", unchecked((int)0x80070000) | code);
+        string? staged = null;
+        var moves = 0;
+        import.MoveDirectory = (from, to) =>
+        {
+            moves++;
+            if (Path.GetFileName(from) == "staged") { staged = from; throw cause; }
+            Directory.Move(from, to);
+        };
+        var error = Assert.Throws<ThemeSharingException>(() => import.Install(root, "mine", replace));
+        Assert.Equal(expected, error.Failure);
+        Assert.Contains($"{staged} -> {target}", error.Detail!);
+        Assert.Contains(cause.Message, error.Detail!);
+        Assert.Same(cause, error.InnerException);
+        Assert.Equal(replace ? 3 : 1, moves);
+        if (replace) Assert.Equal(before, Bytes(target));
+        else Assert.False(Directory.Exists(target));
+        Assert.Equal(replace ? [target] : [], Directory.GetFileSystemEntries(root));
+        AssertLeasesReleased(rootLease, target);
+
+        import.MoveDirectory = Directory.Move;
+        using var retryRootLease = ObserveRootLease(import);
+        Assert.Equal(target, import.Install(root, "mine", replace));
+        Assert.Equal(Layout, File.ReadAllText(Path.Combine(target, "layout.yaml")));
+        Assert.Equal([target], Directory.GetFileSystemEntries(root));
+        Assert.Null(import.RetainedBackupPath);
+        AssertLeasesReleased(retryRootLease, target);
+    }
+
+    [Theory]
+    [InlineData(5, 32)]
+    [InlineData(32, 5)]
+    [InlineData(33, 33)]
+    public void Failed_publication_and_rollback_keep_both_causes_and_the_recoverable_backup(int publishCode, int rollbackCode)
+    {
+        using var temp = new TempFolder();
+        var root = temp.Combine("themes");
+        var target = OldTheme(root);
+        var before = Bytes(target);
+        using var import = ThemeImport.Prepare(Zip(temp.Combine("theme.zip")), Validator(), () => false);
+        using var rootLease = ObserveRootLease(import);
+        var publication = new IOException("publication reason", unchecked((int)0x80070000) | publishCode);
+        var rollback = new IOException("rollback reason", unchecked((int)0x80070000) | rollbackCode);
+        var moves = 0;
+        string? backup = null;
+        string? staged = null;
+        import.MoveDirectory = (from, to) =>
+        {
+            switch (++moves)
+            {
+                case 1: backup = to; Directory.Move(from, to); break;
+                case 2: staged = from; throw publication;
+                default: throw rollback;
+            }
+        };
+        var error = Assert.Throws<ThemeSharingException>(() => import.Install(root, "mine", true));
+        Assert.Equal(ThemeSharingFailure.RecoveryRequired, error.Failure);
+        Assert.Equal(backup, error.Detail);
+        var causes = Assert.IsType<AggregateException>(error.InnerException).InnerExceptions;
+        Assert.Collection(causes,
+            ex => Assert.Same(publication, Assert.IsType<ThemeSharingException>(ex).InnerException),
+            ex => Assert.Same(rollback, Assert.IsType<ThemeSharingException>(ex).InnerException));
+        Assert.Contains(staged!, causes[0].Message);
+        Assert.Contains(backup!, causes[1].Message);
+        Assert.Equal(3, moves);
+        Assert.False(Directory.Exists(target));
+        Assert.False(Directory.Exists(staged));
+        Assert.Equal(before, Bytes(backup!));
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(Path.GetDirectoryName(backup!)!, "destination")));
+        import.Dispose();
+        Assert.Equal(before, Bytes(backup!));
+        AssertLeasesReleased(rootLease, target);
+    }
+
+    [Theory]
+    [InlineData(0, ThemeSharingFailure.AlreadyExists)]
+    [InlineData(5, ThemeSharingFailure.AccessDenied)]
+    [InlineData(32, ThemeSharingFailure.TemporarilyLocked)]
+    [InlineData(33, ThemeSharingFailure.TemporarilyLocked)]
+    public void Publication_collision_does_not_hide_permission_or_sharing_failures(int code, ThemeSharingFailure expected)
+    {
+        using var temp = new TempFolder();
+        var root = temp.Combine("themes");
+        var target = Path.Combine(root, "mine");
+        using var import = ThemeImport.Prepare(Zip(temp.Combine("theme.zip")), Validator(), () => false);
+        using var rootLease = ObserveRootLease(import);
+        var cause = new IOException("injected publication reason", unchecked((int)0x80070000) | code);
+        string[]? arrived = null;
+        import.MoveDirectory = (from, to) =>
+        {
+            OldTheme(root);
+            arrived = Bytes(target);
+            if (code != 0) throw cause;
+            Directory.Move(from, to); // Obtain a real already-exists error after the identity checks.
+        };
+        var error = Assert.Throws<ThemeSharingException>(() => import.Install(root, "mine"));
+        Assert.Equal(expected, error.Failure);
+        Assert.Contains(target, error.Detail!);
+        if (code != 0) Assert.Same(cause, error.InnerException);
+        else Assert.True((error.InnerException!.HResult & 0xFFFF) is 80 or 183);
+        Assert.Equal(arrived, Bytes(target));
+        Assert.Equal([target], Directory.GetFileSystemEntries(root));
+        AssertLeasesReleased(rootLease, target);
+    }
+
+    [Fact]
+    public void A_real_sharing_violation_on_a_staged_file_is_a_temporary_lock()
+    {
+        using var temp = new TempFolder();
+        var root = temp.Combine("themes");
+        var target = Path.Combine(root, "mine");
+        using var import = ThemeImport.Prepare(Zip(temp.Combine("theme.zip")), Validator(), () => false);
+        using var rootLease = ObserveRootLease(import);
+        string? file = null;
+        import.MoveDirectory = (from, _) =>
+        {
+            file = Path.Combine(from, "layout.yaml");
+            using var held = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None);
+            using var incompatible = File.OpenRead(file);
+        };
+        var error = Assert.Throws<ThemeSharingException>(() => import.Install(root, "mine"));
+        Assert.Equal(ThemeSharingFailure.TemporarilyLocked, error.Failure);
+        Assert.Contains(Path.GetDirectoryName(file!)!, error.Detail!);
+        Assert.Equal(32, Assert.IsType<IOException>(error.InnerException).HResult & 0xFFFF);
+        Assert.False(Directory.Exists(target));
+        Assert.Empty(Directory.GetFileSystemEntries(root));
+        AssertLeasesReleased(rootLease, target);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cleanup_locks_preserve_the_publication_outcome(bool publish)
+    {
+        using var temp = new TempFolder();
+        var root = temp.Combine("themes");
+        var target = OldTheme(root);
+        var before = Bytes(target);
+        using var import = ThemeImport.Prepare(Zip(temp.Combine("theme.zip")), Validator(), () => false);
+        using var rootLease = ObserveRootLease(import);
+        var cause = new UnauthorizedAccessException("publication denied");
+        FileStream? held = null;
+        string? retained = null;
+        import.MoveDirectory = (from, to) =>
+        {
+            if (publish)
+            {
+                Directory.Move(from, to);
+                if (from != target) return;
+                retained = to;
+            }
+            else
+            {
+                if (Path.GetFileName(from) != "staged") { Directory.Move(from, to); return; }
+                retained = from;
+            }
+            held = File.Open(Path.Combine(retained, "layout.yaml"), FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (!publish) throw cause;
+        };
+        try
+        {
+            if (publish)
+            {
+                Assert.Equal(target, import.Install(root, "mine", true));
+                Assert.Equal(retained, import.RetainedBackupPath);
+                Assert.Equal(Layout, File.ReadAllText(Path.Combine(target, "layout.yaml")));
+                Assert.Equal(before, Bytes(retained!));
+            }
+            else
+            {
+                var error = Assert.Throws<ThemeSharingException>(() => import.Install(root, "mine", true));
+                Assert.Equal(ThemeSharingFailure.AccessDenied, error.Failure);
+                Assert.Same(cause, error.InnerException);
+                Assert.Equal(before, Bytes(target));
+            }
+            Assert.True(Directory.Exists(retained));
+            AssertLeasesReleased(rootLease, target);
+        }
+        finally { held?.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Publication_path_errors_keep_their_priority_and_roll_back(bool alreadyClassified)
+    {
+        using var temp = new TempFolder();
+        var root = temp.Combine("themes");
+        var target = OldTheme(root);
+        var before = Bytes(target);
+        using var import = ThemeImport.Prepare(Zip(temp.Combine("theme.zip")), Validator(), () => false);
+        using var rootLease = ObserveRootLease(import);
+        Exception cause = alreadyClassified
+            ? new ThemeSharingException(ThemeSharingFailure.UnsafePath, "classified path")
+            : new PathTooLongException("invalid path length");
+        import.MoveDirectory = (from, to) =>
+        {
+            if (Path.GetFileName(from) == "staged") throw cause;
+            Directory.Move(from, to);
+        };
+        var error = Assert.Throws<ThemeSharingException>(() => import.Install(root, "mine", true));
+        Assert.Equal(ThemeSharingFailure.UnsafePath, error.Failure);
+        if (alreadyClassified) Assert.Same(cause, error);
+        else Assert.Same(cause, error.InnerException);
+        Assert.Equal(before, Bytes(target));
+        Assert.Equal([target], Directory.GetFileSystemEntries(root));
+        AssertLeasesReleased(rootLease, target);
     }
 
     [Theory]
@@ -293,6 +642,90 @@ public class ThemeImportTests
         Assert.False(File.Exists(Path.Combine(target, "old-only.txt")));
         Assert.Equal([target], Directory.GetDirectories(root));
         Assert.Null(import.RetainedBackupPath);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Denied_lock_access_reports_the_affected_path_without_changing_the_destination(bool rootDenied)
+    {
+        using var temp = new TempFolder();
+        var root = temp.Combine("themes");
+        var target = OldTheme(root);
+        var before = Bytes(root);
+        var denied = new UnauthorizedAccessException("mutex access denied");
+        using var import = ThemeImport.Prepare(Zip(temp.Combine("neon.zip")), Validator(), () => false);
+        // Isolate theme-lock denial from root acquisition, and observe disposal of the acquired root lease.
+        using var rootLease = rootDenied ? null : new Mutex(false);
+        string? attemptedPath = null;
+        IDisposable? Deny(string path)
+        {
+            attemptedPath = path;
+            throw denied;
+        }
+        if (rootDenied) import.AcquireRootLock = Deny;
+        else
+        {
+            import.AcquireRootLock = path =>
+            {
+                Assert.Equal(ThemeIdentity.FullPath(root), path);
+                return rootLease;
+            };
+            import.AcquireThemeLock = Deny;
+        }
+
+        // Exercise root normalization and resolution of the existing destination's spelling.
+        var error = Assert.Throws<ThemeSharingException>(() =>
+            import.Install(Path.Combine(root, "child", ".."), "MINE", true));
+        var affectedPath = rootDenied ? ThemeIdentity.FullPath(root) : target;
+        Assert.Equal(ThemeSharingFailure.AccessDenied, error.Failure);
+        Assert.Equal(affectedPath, attemptedPath);
+        Assert.Equal($"{affectedPath}: {denied.Message}", error.Detail);
+        Assert.Same(denied, error.InnerException);
+        Assert.Equal(before, Bytes(root));
+        Assert.Equal([target], Directory.GetFileSystemEntries(root));
+        if (rootLease is not null) Assert.True(rootLease.SafeWaitHandle.IsClosed);
+        using var themeAvailable = ThemeLock.TryTakeForImport(target);
+        Assert.NotNull(themeAvailable);
+    }
+
+    [Fact]
+    public void Denied_parent_listing_reports_access_denied_and_allows_retry_after_acl_restore()
+    {
+        using var temp = new TempFolder();
+        var root = temp.Combine("themes");
+        var target = OldTheme(root);
+        var before = Bytes(root);
+        using var import = ThemeImport.Prepare(Zip(temp.Combine("neon.zip")), Validator(), () => false);
+        var parent = new DirectoryInfo(temp.Path);
+        var originalAcl = parent.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+        var deniedAcl = parent.GetAccessControl();
+        using var identity = WindowsIdentity.GetCurrent();
+        // Deny only this parent, leaving the themes directory and its contents readable.
+        deniedAcl.AddAccessRule(new FileSystemAccessRule(identity.User!, FileSystemRights.ListDirectory,
+            AccessControlType.Deny));
+        try
+        {
+            parent.SetAccessControl(deniedAcl);
+            Assert.Throws<UnauthorizedAccessException>(() => Directory.GetFileSystemEntries(temp.Path));
+            var error = Assert.Throws<ThemeSharingException>(() => import.Install(root, "mine", true));
+            Assert.Equal(ThemeSharingFailure.AccessDenied, error.Failure);
+            Assert.Contains(root, error.Detail);
+            var native = Assert.IsType<IOException>(error.InnerException);
+            Assert.Contains("long name", native.Message);
+            Assert.Equal(unchecked((int)0x80070005), native.HResult);
+        }
+        finally
+        {
+            deniedAcl.SetSecurityDescriptorSddlForm(originalAcl, AccessControlSections.Access);
+            parent.SetAccessControl(deniedAcl);
+        }
+
+        Assert.Equal(before, Bytes(root));
+        Assert.Equal([target], Directory.GetFileSystemEntries(root));
+        Assert.Equal(target, import.Install(root, "mine", true));
+        Assert.Equal(Layout, File.ReadAllText(Path.Combine(target, "layout.yaml")));
+        Assert.Equal([target], Directory.GetFileSystemEntries(root));
     }
 
     [Fact]

@@ -96,7 +96,11 @@ sealed partial class TrayModel : IDisposable
             if (LConnectHasScreen) return Strings.StatusLConnectBusy;
             if (!_engine.IsRunning) return _engine.ThemeError is null ? Strings.StatusWaitingForScreen : Strings.StatusThemeFailed;
             var status = _engine.Status;
-            return Strings.StatusShowing(status.Theme ?? Path.GetFileName(settings.ThemeFolder), status.Stats.Fps, status.Device ?? "");
+            var showing = Strings.StatusShowing(status.Theme ?? Path.GetFileName(settings.ThemeFolder), status.Stats.Fps, status.Device ?? "");
+            var missing = _engine.MissingSensorKeys;
+            return missing.Count == 0 ? showing : missing.Count == 1
+                ? Strings.StatusMissingSensor(showing, missing[0])
+                : Strings.StatusMissingSensors(showing, missing[0], missing.Count - 1);
         }
     }
 
@@ -116,7 +120,7 @@ sealed partial class TrayModel : IDisposable
         var hasEngine = settings is not null;
         List<TrayMenuItem> menu =
         [
-            new(MenuKeys.Status, StatusLine) { Enabled = false },
+            new(MenuKeys.Status, MenuText(StatusLine)) { Enabled = false },
             .. _engine.Problems.Select(problem => new TrayMenuItem(MenuKeys.Problem, MenuText(problem)) { Enabled = false }),
             .. HandoverProblems(),
             TrayMenuItem.Separator,

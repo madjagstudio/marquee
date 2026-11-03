@@ -1,6 +1,7 @@
 using System.ServiceProcess;
 using Marquee.Cli.Tests.TestSupport;
 using Marquee.Host;
+using Marquee.Tests.TestSupport;
 
 namespace Marquee.Cli.Tests;
 
@@ -14,7 +15,7 @@ public sealed class ClaimScreenCommandTests
     const string Service = FakeServiceControl.Service;
     const string Watcher = FakeServiceControl.Watcher;
 
-    readonly string _signalName = $@"Local\Marquee.Tests.ScreenOpen.{Guid.NewGuid():N}";
+    readonly string _signalName = new TestKernelNames().Local("ScreenOpen");
     readonly FakeServiceControl _services = new();
 
     (int? Exit, string Out, string Error) Run(bool elevated, params string[] args)

@@ -37,6 +37,9 @@ public interface IEditorDialogs
 
     bool? AskRearrange(string orientation);
 
+    /// True only when the user confirms the physical mount and agrees to change the screen setting.
+    bool AskSwitchScreenOrientation(string screenOrientation, string themeOrientation);
+
     string? PickLayerFile(LayerKindChoice kind);
 
     void ShowError(string message);

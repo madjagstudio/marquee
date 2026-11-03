@@ -13,6 +13,107 @@ public class BackgroundParsingTests
     static ThemeException LayerError(string background) =>
         Layouts.Error($"canvas: {{ orientation: landscape }}\nbackground:\n{background}");
 
+    public static IEnumerable<object[]> GeometryCombinations()
+    {
+        foreach (var content in new[] { "fill: '#123456'", "image: picture.png", "video: clip.mp4", "shader: effect.sksl" })
+            for (var keys = 0; keys < 8; keys++)
+                yield return [content, (keys & 1) != 0, (keys & 2) != 0, (keys & 4) != 0];
+    }
+
+    [Theory]
+    [MemberData(nameof(GeometryCombinations))]
+    public void Common_geometry_is_independently_optional_and_resolves_against_the_canvas(
+        string content, bool hasAt, bool hasSize, bool hasRotate)
+    {
+        var fields = content + (hasAt ? ", at: [-10.5, 20]" : "")
+            + (hasSize ? ", size: [120.5, 80]" : "") + (hasRotate ? ", rotate: 30" : "");
+        var layer = Layers($"  - {{ {fields} }}")[0];
+
+        Assert.Equal(hasAt ? new SKPoint(-10.5f, 20) : (SKPoint?)null, layer.At);
+        Assert.Equal(hasSize ? new SKSize(120.5f, 80) : (SKSize?)null, layer.Size);
+        Assert.Equal(hasRotate ? 30f : 0f, layer.Rotate);
+        Assert.Equal(hasAt || hasSize || hasRotate, layer.HasPlacement);
+        foreach (var canvas in new[] { SKRect.Create(480, 1920), SKRect.Create(1920, 480), SKRect.Create(7, 11, 480, 1920) })
+            Assert.Equal(SKRect.Create(canvas.Left + (hasAt ? -10.5f : 0), canvas.Top + (hasAt ? 20 : 0),
+                hasSize ? 120.5f : canvas.Width, hasSize ? 80 : canvas.Height), layer.ResolveBounds(canvas));
+
+        if (!hasAt && !hasSize && !hasRotate)
+            Assert.Equal(layer, layer with { At = null, Size = null, Rotate = 0 });
+    }
+
+    [Theory]
+    [InlineData("at: [0, 0]")]
+    [InlineData("size: [1920, 480]")]
+    public void Explicit_default_box_counts_as_placement(string geometry) =>
+        Assert.True(Layers($"  - {{ fill: '#123456', {geometry} }}")[0].HasPlacement);
+
+    [Fact]
+    public void Explicit_zero_rotation_alone_is_not_placement() =>
+        Assert.False(Layers("  - { fill: '#123456', rotate: 0 }")[0].HasPlacement);
+
+    [Theory]
+    [InlineData(1, 8192, -360)]
+    [InlineData(8192, 1, 360)]
+    public void Geometry_bounds_are_inclusive(float width, float height, float rotate)
+    {
+        var layer = Layers($"  - {{ fill: '#123456', size: [{width}, {height}], rotate: {rotate} }}")[0];
+        Assert.Equal(new SKSize(width, height), layer.Size);
+        Assert.Equal(rotate, layer.Rotate);
+    }
+
+    [Theory]
+    [InlineData("at", "3", "at must be a pair of numbers like [10, 20]")]
+    [InlineData("at", "{ x: 1, y: 2 }", "at must be a pair of numbers like [10, 20]")]
+    [InlineData("at", "[1]", "at must be a pair of numbers like [10, 20]")]
+    [InlineData("at", "[1, 2, 3]", "at must be a pair of numbers like [10, 20]")]
+    [InlineData("size", "3", "background layer size must be a list")]
+    [InlineData("size", "{ width: 1, height: 2 }", "background layer size must be a list")]
+    [InlineData("size", "[1]", "background layer size must have two numbers")]
+    [InlineData("size", "[1, 2, 3]", "background layer size must have two numbers")]
+    [InlineData("size", "[0, 1]", "background layer width must be between 1 and 8192")]
+    [InlineData("size", "[1, 0]", "background layer height must be between 1 and 8192")]
+    [InlineData("size", "[-1, 1]", "background layer width must be between 1 and 8192")]
+    [InlineData("size", "[1, -1]", "background layer height must be between 1 and 8192")]
+    [InlineData("size", "[8193, 1]", "background layer width must be between 1 and 8192")]
+    [InlineData("size", "[1, 8193]", "background layer height must be between 1 and 8192")]
+    [InlineData("rotate", "-360.5", "rotate must be between -360 and 360")]
+    [InlineData("rotate", "360.5", "rotate must be between -360 and 360")]
+    public void Invalid_geometry_has_a_source_location(string key, string value, string reason)
+    {
+        var error = LayerError($"  - fill: '#123456'\n    {key}: {value}");
+        Assert.Equal(reason, error.Reason);
+        Assert.Equal(4, error.Line);
+    }
+
+    public static IEnumerable<object[]> InvalidGeometryNumbers()
+    {
+        foreach (var value in new[] { "nope", "NaN", "Infinity", "-Infinity", ".nan", ".inf", "-.inf", "1e39", "-1e39", "1e309" })
+        {
+            yield return ["at", $"[{value}, 1]", "at"];
+            yield return ["at", $"[1, {value}]", "at"];
+            yield return ["size", $"[{value}, 1]", "background layer width"];
+            yield return ["size", $"[1, {value}]", "background layer height"];
+            yield return ["rotate", value, "rotate"];
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidGeometryNumbers))]
+    public void Geometry_rejects_non_numbers_non_finite_numbers_and_float_overflow(string key, string value, string what)
+    {
+        var error = LayerError($"  - image: picture.png\n    {key}: {value}");
+        Assert.StartsWith(what, error.Reason);
+        Assert.Equal(4, error.Line);
+    }
+
+    [Fact]
+    public void Size_reports_the_invalid_components_line()
+    {
+        var error = LayerError("  - fill: '#123456'\n    size:\n      - 1\n      - 8193");
+        Assert.Equal("background layer height must be between 1 and 8192", error.Reason);
+        Assert.Equal(6, error.Line);
+    }
+
     [Fact]
     public void Layers_keep_their_order_and_defaults()
     {
@@ -136,7 +237,7 @@ public class BackgroundParsingTests
     [InlineData("  - fill: { radial: [\"#000\", \"#fff\"], angle: 45 }", 3, "fill: angle only applies to linear gradients")]
     [InlineData("  - fill: { linear: [\"#000\", \"#fff\"], angle: 1e39 }", 3, "fill.angle is too large")]
     [InlineData("  - fill: { conic: [\"#000\", \"#fff\"] }", 3, "Unknown key 'conic' in fill. Expected one of: linear, radial, angle, stops, center, radius")]
-    [InlineData("  - fill: \"#000\"\n    size: 3", 4, "Unknown key 'size' in background layer. Expected one of: fill, image, shader, video, fit, uniforms, scale, opacity, blend, hidden, locked, name")]
+    [InlineData("  - fill: \"#000\"\n    unknown: 3", 4, "Unknown key 'unknown' in background layer. Expected one of: fill, image, shader, video, fit, uniforms, scale, opacity, blend, hidden, locked, name, at, size, rotate")]
     public void Layer_errors(string background, int line, string reason)
     {
         var ex = LayerError(background);

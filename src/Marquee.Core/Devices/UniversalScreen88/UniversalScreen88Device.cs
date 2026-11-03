@@ -21,7 +21,7 @@ public sealed class UniversalScreen88Device : IDisplayDevice
     readonly Func<IUsbTransport> _openTransport;
     readonly Orientation _orientation;
     readonly HeaderBuilder _headers;
-    readonly Func<DateTime> _now;
+    readonly TimeProvider _time;
     readonly RepeatedFrames _repeats;
     readonly ILog _log;
     IUsbTransport? _usb;
@@ -31,7 +31,6 @@ public sealed class UniversalScreen88Device : IDisplayDevice
         Func<IUsbTransport> openTransport,
         Orientation orientation = Orientation.Landscape,
         HeaderBuilder? headers = null,
-        Func<DateTime>? now = null,
         TimeProvider? time = null,
         ILog? log = null)
     {
@@ -40,8 +39,8 @@ public sealed class UniversalScreen88Device : IDisplayDevice
         var canvas = orientation.CanvasSize();
         Info = new("Universal Screen 8.8\"", canvas.Width, canvas.Height);
         _headers = headers ?? new HeaderBuilder();
-        _now = now ?? (() => DateTime.Now);
-        _repeats = new RepeatedFrames(time);
+        _time = time ?? TimeProvider.System;
+        _repeats = new RepeatedFrames(_time);
         _log = log ?? NullLog.Instance;
     }
 
@@ -64,7 +63,7 @@ public sealed class UniversalScreen88Device : IDisplayDevice
                 FirmwareVersion = ReadAscii(version.Body);
             Send(Command.FrameRate, CommandParams.Byte(120));
             Send(Command.Brightness, CommandParams.Byte(100));
-            Send(Command.SetClock, CommandParams.Clock(_now()));
+            Send(Command.SetClock, CommandParams.Clock(_time.GetLocalNow().DateTime));
             Send(Command.StopClock, CommandParams.Byte(0));
 
             using var transparent = FrameEncoder.Blank(SKColors.Transparent);
@@ -74,6 +73,7 @@ public sealed class UniversalScreen88Device : IDisplayDevice
         }
         catch
         {
+            FirmwareVersion = null;
             Close();
             throw;
         }

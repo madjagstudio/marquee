@@ -49,6 +49,7 @@ public static partial class ThemeSchema
 
     /// A graph's gridlines, and each entry of its `series:`.
     public static SchemaBlock GraphGrid { get; } = GraphGridBlock();
+    public static SchemaBlock GraphScale { get; } = GraphScaleBlock();
     public static SchemaBlock GraphSeries { get; } = GraphSeriesBlock();
 
     /// An entry of a donut widget's `slices:`.
@@ -56,7 +57,7 @@ public static partial class ThemeSchema
 
     /// The blocks that aren't part of a union, in the order the reference describes them.
     public static IReadOnlyList<SchemaBlock> Blocks =>
-        [Layout, Canvas, Style, Stroke, Shadow, Glow, Pulse, TextStroke, When, Ring, RingWhen, TextSpan, Needle, Ticks, GraphGrid, GraphSeries, DonutSlice];
+        [Layout, Canvas, Style, Stroke, Shadow, Glow, Pulse, TextStroke, When, Ring, RingWhen, TextSpan, Needle, Ticks, GraphGrid, GraphScale, GraphSeries, DonutSlice];
 
     public static IReadOnlyList<SchemaUnion> Unions => [Gradient, Background, Widgets];
 

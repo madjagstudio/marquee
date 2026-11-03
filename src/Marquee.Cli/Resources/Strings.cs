@@ -17,6 +17,8 @@ internal static class Strings
     public static string ThemeExportInUse => Get(nameof(ThemeExportInUse));
     public static string ThemeImportInUse => Get(nameof(ThemeImportInUse));
     public static string ThemeImportRunning => Get(nameof(ThemeImportRunning));
+    public static string ThemeAccessDenied => Get(nameof(ThemeAccessDenied));
+    public static string ThemeTemporarilyLocked => Get(nameof(ThemeTemporarilyLocked));
     public static string ThemeUnsafePath => Get(nameof(ThemeUnsafePath));
     public static string ThemeElevated => Get(nameof(ThemeElevated));
     public static string ThemeInvalid => Get(nameof(ThemeInvalid));
@@ -53,6 +55,8 @@ internal static class Strings
     public static string SourceFailed(string source, string reason) => Format(nameof(SourceFailed), source, reason);
 
     public static string NoReadings => Get(nameof(NoReadings));
+
+    public static string NoHardwareKeys => Get(nameof(NoHardwareKeys));
 
     public static string RawReadings(string source) => Format(nameof(RawReadings), source);
 

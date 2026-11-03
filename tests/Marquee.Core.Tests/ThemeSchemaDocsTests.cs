@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using Marquee.Core.Themes;
 using Marquee.Core.Themes.Parsing;
 using Marquee.Core.Themes.Schema;
 using Marquee.SchemaDocs;
@@ -10,6 +11,68 @@ namespace Marquee.Core.Tests;
 public class ThemeSchemaDocsTests
 {
     static string Repository([CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", ".."));
+
+    [Theory]
+    [InlineData("layer.fill")]
+    [InlineData("layer.image")]
+    [InlineData("layer.video")]
+    [InlineData("layer.shader")]
+    public void Background_geometry_is_optional_with_bounded_pairs_and_rotation(string owner)
+    {
+        var layer = JsonNode.Parse(JsonSchemaWriter.Write())!["definitions"]![owner]!;
+        var required = layer["required"]!.AsArray().Select(key => key!.GetValue<string>()).ToArray();
+        foreach (var key in new[] { "at", "size", "rotate" })
+        {
+            Assert.DoesNotContain(key, required);
+            Assert.False(ThemeSchema.Background.Common.Key(key)!.Required);
+        }
+        Assert.Null(layer["dependencies"]);
+        var properties = layer["properties"]!;
+        foreach (var key in new[] { "at", "size" })
+        {
+            var pair = properties[key]!;
+            Assert.Equal("array", pair["type"]!.GetValue<string>());
+            Assert.Equal(2, pair["minItems"]!.GetValue<int>());
+            Assert.Equal(2, pair["maxItems"]!.GetValue<int>());
+            Assert.Equal("number", pair["items"]!["type"]!.GetValue<string>());
+        }
+        Assert.Null(properties["at"]!["items"]!["minimum"]);
+        Assert.Null(properties["at"]!["items"]!["maximum"]);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("[0, 0]"), properties["at"]!["default"]));
+        Assert.Equal(1, properties["size"]!["items"]!["minimum"]!.GetValue<double>());
+        Assert.Equal(BackgroundLayer.MaxDimension, properties["size"]!["items"]!["maximum"]!.GetValue<double>());
+        Assert.Null(properties["size"]!["default"]);
+        Assert.Null(ThemeSchema.Background.Common.Key("size")!.Default);
+        Assert.Contains("even when `at` is supplied", properties["size"]!["description"]!.GetValue<string>());
+        Assert.Contains("orientation changes", properties["size"]!["description"]!.GetValue<string>());
+        var rotate = properties["rotate"]!;
+        Assert.Equal("number", rotate["type"]!.GetValue<string>());
+        Assert.Equal(-WidgetParser.MaxRotate, rotate["minimum"]!.GetValue<double>());
+        Assert.Equal(WidgetParser.MaxRotate, rotate["maximum"]!.GetValue<double>());
+        Assert.Equal(0, rotate["default"]!.GetValue<double>());
+        Assert.Equal(SchemaUnit.Degrees, ThemeSchema.Background.Common.Key("rotate")!.Unit);
+    }
+
+    [Fact]
+    public void Graph_scale_documents_its_own_label_defaults_and_endpoint_format()
+    {
+        var definitions = JsonNode.Parse(JsonSchemaWriter.Write())!["definitions"]!;
+        var size = definitions["graph.scale.label_style"]!["anyOf"]![1]!["properties"]!["size"]!;
+        Assert.Equal(12, size["default"]!.GetValue<int>());
+        Assert.Equal("12", ThemeSchema.GraphScale.Key("label_style")!.StyleDefaults["size"]);
+        Assert.Contains("12 px white text", ReferenceWriter.Write());
+        var format = definitions["widget.graph"]!["properties"]!["format"]!["description"]!.GetValue<string>();
+        Assert.Contains("top and bottom endpoint labels", format);
+        Assert.DoesNotContain("every series", format);
+    }
+
+    [Fact]
+    public void Background_dimension_limit_does_not_limit_widget_sizes()
+    {
+        var definitions = JsonNode.Parse(JsonSchemaWriter.Write())!["definitions"]!;
+        foreach (var variant in ThemeSchema.Widgets.Variants)
+            Assert.Null(definitions[variant.Id]!["properties"]!["size"]!["items"]!["maximum"]);
+    }
 
     [Theory]
     [InlineData(GeneratedDocs.ReferencePath)]

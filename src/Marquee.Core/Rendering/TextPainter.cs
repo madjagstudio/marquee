@@ -99,8 +99,30 @@ static class TextPainter
         using var fallback = FallbackText.Of(font, line, culture);
         if (fallback is not null) return fallback.Ink(spacing);
 
-        font.MeasureText(line, out var ink);
-        ink.Right += Spread(font, line, spacing);
+        return GlyphInk(font, line, spacing);
+    }
+
+    /// Union the ink at the same glyph positions TextRun draws. Negative tracking can move a later glyph left of
+    /// the first; either sign can make a glyph other than the last determine the right edge.
+    internal static SKRect GlyphInk(SKFont font, string text, float spacing)
+    {
+        if (spacing == 0)
+        {
+            font.MeasureText(text, out var bounds);
+            return bounds;
+        }
+        var glyphs = font.GetGlyphs(text);
+        var positions = font.GetGlyphPositions(text);
+        var boundsByGlyph = new SKRect[glyphs.Length];
+        font.GetGlyphWidths(glyphs, Span<float>.Empty, boundsByGlyph);
+        var ink = SKRect.Empty;
+        for (var i = 0; i < glyphs.Length; i++)
+        {
+            var bounds = boundsByGlyph[i];
+            if (bounds.IsEmpty) continue;
+            bounds.Offset(positions[i].X + i * spacing, positions[i].Y);
+            ink = ink.IsEmpty ? bounds : SKRect.Union(ink, bounds);
+        }
         return ink;
     }
 

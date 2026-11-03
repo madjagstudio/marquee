@@ -10,6 +10,32 @@ namespace Marquee.Editor.Model.Tests;
 public class NamedStyleEditingTests
 {
     [Theory]
+    [InlineData("caption")]
+    [InlineData("{ extends: caption, size: 24 }")]
+    public void Scale_only_style_reference_is_renamed_and_inlined_with_letter_keys(string style)
+    {
+        using var theme = TempTheme.With("canvas: { orientation: landscape }\n"
+            + "styles: { caption: { size: 18, color: '#abcdef', fill: '#123456', text_stroke: { width: 1, color: '#ffffff' } } }\n"
+            + "widgets: [{ type: graph, at: [0, 0], size: [300, 120], source: cpu.load, scale: { label_style: " + style + " } }]\n");
+        using var session = theme.Open();
+        Assert.Null(session.LoadError);
+        var before = Assert.IsType<GraphWidget>(session.Theme!.Spec.Widgets[0]).Scale!.LabelStyle;
+        Assert.Equal(1, StyleUsers.Count(session.Document, "caption"));
+        session.Apply(new RenameStyle("caption", "renamed"));
+        Assert.Equal(1, StyleUsers.Count(session.Document, "renamed"));
+        Assert.Equal(before, Assert.IsType<GraphWidget>(session.Theme!.Spec.Widgets[0]).Scale!.LabelStyle);
+        var delete = new DeleteStyle("renamed");
+        session.Apply(delete);
+        Assert.Null(session.LoadError);
+        Assert.Equal(1, delete.Copied);
+        Assert.Equal(0, StyleUsers.Count(session.Document, "renamed"));
+        Assert.Equal(before, Assert.IsType<GraphWidget>(session.Theme!.Spec.Widgets[0]).Scale!.LabelStyle);
+        Assert.False(session.Document.Exists(YamlPath.Parse("widgets[0].scale.label_style.fill")));
+        session.Undo(); session.Undo();
+        Assert.Equal(theme.Text, session.Document.Text);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Showcase_list_styles_rename_and_delete_without_changing_the_loaded_styles(bool overrides)

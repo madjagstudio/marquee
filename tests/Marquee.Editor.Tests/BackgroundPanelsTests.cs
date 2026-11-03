@@ -20,6 +20,24 @@ public class BackgroundPanelsTests
         editor.Model.Layers.SelectBackground(0);
         Assert.Equal(PropertyTargetKind.Layer, editor.Model.Properties.Target);
         Assert.Contains(editor.Model.Properties.Rows, row => row.Name == "fill");
+        Assert.Single(editor.Canvas.Overlay.Outlines);
+        Assert.Equal(9, editor.Canvas.Overlay.Handles.Count);
+    });
+
+    [Fact]
+    public void Background_canvas_selection_updates_layers_and_properties_and_escape_clears_it() => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        using var editor = new OpenEditor(environment, environment.AddTheme("mine"));
+        editor.Zoom();
+        editor.Canvas.PointerDown(editor.View(800, 300), System.Windows.Input.ModifierKeys.None, 1);
+        editor.Canvas.PointerUp(editor.View(800, 300), System.Windows.Input.ModifierKeys.None);
+        Assert.Equal(OpenEditor.P("background[0]"), editor.Session.SelectedLayer);
+        Assert.True(editor.Model.Layers.Background[0].IsSelected);
+        Assert.Equal(PropertyTargetKind.Layer, editor.Model.Properties.Target);
+        editor.Model.KeyDown(System.Windows.Input.Key.Escape, System.Windows.Input.ModifierKeys.None);
+        Assert.Empty(editor.Session.Selection);
+        Assert.Empty(editor.Canvas.Overlay.Outlines);
     });
 
     [Fact]
@@ -41,7 +59,7 @@ public class BackgroundPanelsTests
         Assert.Null(editor.Model.Properties.Model!.Type);
         Assert.Null(editor.Model.Properties.Kind);
         Assert.Equal("Background: Layer", editor.Model.Properties.Heading);
-        Assert.Equal(["opacity", "blend", "hidden", "locked", "name"], editor.Model.Properties.Rows.Select(row => row.Name));
+        Assert.Equal(["at", "size", "rotate", "opacity", "blend", "hidden", "locked", "name"], editor.Model.Properties.Rows.Select(row => row.Name));
         Assert.Null(editor.Model.Properties.Shader);
     });
 
@@ -68,6 +86,9 @@ public class BackgroundPanelsTests
         editor.Model.Properties.SetChoice("canvas.orientation", "portrait");
         Assert.Equal(["portrait"], environment.Dialogs.RearrangeQuestions);
         Assert.Equal(before, editor.Session.Document.Text);
+        Assert.Empty(environment.Dialogs.SwitchScreenQuestions);
+        Assert.False(File.Exists(environment.ConfigFile));
+        Assert.False(editor.Model.Properties.HasScreenOrientationMismatch);
     });
 
     [Fact]
@@ -123,12 +144,18 @@ public class BackgroundPanelsTests
         var before = editor.Session.Document.Text;
         editor.Model.Properties.SetChoice("canvas.orientation", "portrait");
         Assert.Contains("orientation: portrait", editor.Session.Document.Text);
+        Assert.Equal(("landscape", "portrait"), Assert.Single(environment.Dialogs.SwitchScreenQuestions));
+        Assert.False(File.Exists(environment.ConfigFile));
+        Assert.True(editor.Model.Properties.HasScreenOrientationMismatch);
         Assert.Equal(1, editor.Session.History.Count);
         Assert.Equal(rearrange ? new SkiaSharp.SKPoint(50, 150) : new SkiaSharp.SKPoint(100, 100), editor.Session.Widgets[0].LocalBounds.Location);
         var count = SetOrientation.PartlyOffCanvas(editor.Session);
         if (rearrange && count > 0) Assert.Equal(Resources.Strings.PartlyOffCanvas(count), editor.Model.Message);
         editor.Model.KeyDown(System.Windows.Input.Key.Z, System.Windows.Input.ModifierKeys.Control);
         Assert.Equal(before, editor.Session.Document.Text);
+        Assert.False(editor.Model.Properties.HasScreenOrientationMismatch);
+        Assert.Single(environment.Dialogs.SwitchScreenQuestions);
+        Assert.False(File.Exists(environment.ConfigFile));
     });
 
     [Fact]

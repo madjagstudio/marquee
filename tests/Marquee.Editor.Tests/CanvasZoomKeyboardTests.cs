@@ -187,14 +187,44 @@ public class CanvasZoomKeyboardTests
     });
 
     [Theory]
+    [InlineData("CanvasZoomInCommand")]
+    [InlineData("CanvasZoomOutCommand")]
+    [InlineData("CanvasFitCommand")]
+    public void Keyboard_zoom_cancels_an_active_preview_without_editing(string name) => Hosted(window =>
+    {
+        var canvas = window.Model.Canvas;
+        var session = canvas.Session!;
+        var autosaver = window.Model.Workspace!.Autosaver!;
+        var saveState = autosaver.State;
+        canvas.Zoom = 1;
+        Point At(double x, double y) => new(x * canvas.Transform.Scale, y * canvas.Transform.Scale);
+        canvas.PointerDown(At(200, 150), ModifierKeys.None, 1);
+        canvas.PointerMove(At(500, 300), ModifierKeys.Alt);
+        Assert.True(session.IsPreviewing);
+
+        Execute(window, name);
+
+        Assert.False(canvas.IsDragging);
+        Assert.False(session.IsPreviewing);
+        Assert.Empty(session.PreviewPlacements);
+        canvas.PointerMove(At(600, 350), ModifierKeys.Alt);
+        canvas.PointerUp(At(600, 350), ModifierKeys.Alt);
+        Assert.Equal(TestEnvironment.Layout, session.Document.Text);
+        Assert.False(session.CanUndo);
+        Assert.Equal(0, session.History.Count);
+        Assert.Equal(saveState, autosaver.State);
+        Assert.Equal(TestEnvironment.Layout, File.ReadAllText(session.LayoutPath));
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Toolbar_wheel_keyboard_and_fit_stay_synchronized_without_edits(bool readOnly) => Hosted(window =>
+    public void Toolbar_wheel_keyboard_and_fit_stay_synchronized(bool readOnly) => Hosted(window =>
     {
         Assert.Equal(readOnly, window.Model.IsReadOnly);
         var session = window.Model.Canvas.Session!;
-        var document = session.Document.Text;
-        var history = session.History.Count;
+        var document = session.Document;
+        var saveState = window.Model.Workspace!.Autosaver?.State;
         var button = Presets(window)["Double"];
         ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
         Sta.Pump();
@@ -206,9 +236,11 @@ public class CanvasZoomKeyboardTests
         AssertZoom(window, 2, "Double");
         Execute(window, "CanvasFitCommand");
         AssertZoom(window, window.Model.Canvas.Transform.Zoom, "Fit");
-        Assert.Equal(document, session.Document.Text);
-        Assert.Equal(history, session.History.Count);
+        Assert.Same(document, session.Document);
         Assert.False(session.CanUndo);
+        Assert.Equal(0, session.History.Count);
+        Assert.Equal(saveState, window.Model.Workspace.Autosaver?.State);
+        Assert.Equal(TestEnvironment.Layout, File.ReadAllText(session.LayoutPath));
     }, readOnly);
 
     static void AssertCommandsDisabled(MainWindow window)

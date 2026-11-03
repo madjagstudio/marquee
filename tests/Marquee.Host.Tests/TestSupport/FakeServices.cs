@@ -2,6 +2,7 @@ using Marquee.Core.Devices;
 using Marquee.Core.Logging;
 using Marquee.Core.Sensors;
 using Marquee.Providers.Agents.Claude;
+using Marquee.Tests.TestSupport;
 
 namespace Marquee.Host.Tests.TestSupport;
 
@@ -15,8 +16,14 @@ sealed class FakeServices(string claudeLimitsPath) : IEngineServices
     public List<EngineSettings> DeviceRequests { get; } = [];
     public List<IDisplayDevice> Devices { get; } = [];
     public List<string> HardwareRequests { get; } = [];
+    public Func<string, ILog, ISensorProvider?>? HardwareProvider { get; set; }
+    public IReadOnlyList<GpuDriverChange> DriverChanges { get; set; } = [];
+    public Exception? DriverCheckFault { get; set; }
+    public Action? BeforeDriverCheck { get; set; }
+    public int DriverChecks { get; private set; }
     public List<AgentSource> AgentRequests { get; } = [];
     public List<FakeProvider> Providers { get; } = [];
+    public Action<FakeProvider>? ConfigureProvider { get; set; }
     public List<FakeServer> Servers { get; } = [];
 
     /// What IsElevated says: false unless a test says otherwise, like a developer's unelevated terminal.
@@ -39,7 +46,16 @@ sealed class FakeServices(string claudeLimitsPath) : IEngineServices
     public ISensorProvider? CreateHardwareProvider(string source, ILog log)
     {
         HardwareRequests.Add(source);
+        if (HardwareProvider is { } create) return create(source, log);
         return source == SensorSourceNames.None ? null : Provider(source);
+    }
+
+    public IReadOnlyList<GpuDriverChange> CheckGpuDriverChanges(ILog log)
+    {
+        DriverChecks++;
+        BeforeDriverCheck?.Invoke();
+        if (DriverCheckFault is { } fault) throw fault;
+        return DriverChanges;
     }
 
     public ISensorProvider CreateAgentProvider(AgentSource source, ILog log)
@@ -92,11 +108,12 @@ sealed class FakeServices(string claudeLimitsPath) : IEngineServices
     public IServiceControl CreateServiceControl() => LConnectServices;
 
     /// A name of this instance's own, so a Marquee running on the same PC never sees the test's signal.
-    public string ScreenSignalName { get; } = $@"Local\Marquee.Tests.ScreenOpen.{Guid.NewGuid():N}";
+    public string ScreenSignalName { get; } = new TestKernelNames().Local("ScreenOpen");
 
     FakeProvider Provider(string name)
     {
         var provider = new FakeProvider(name);
+        ConfigureProvider?.Invoke(provider);
         Providers.Add(provider);
         return provider;
     }

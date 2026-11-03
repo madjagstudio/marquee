@@ -1,5 +1,6 @@
 using Marquee.Cli.Tests.TestSupport;
 using Marquee.Host;
+using Marquee.Tests.TestSupport;
 
 namespace Marquee.Cli.Tests;
 
@@ -9,7 +10,7 @@ namespace Marquee.Cli.Tests;
 [Collection(nameof(ConsoleCapture))]
 public class RunWhileTrayShowsTests
 {
-    static string UniqueName() => $@"Local\Marquee-Test-Screen-{Guid.NewGuid():N}";
+    static string UniqueName() => new TestKernelNames().Local("Screen");
 
     [Fact]
     public void Run_says_the_tray_has_the_screen_and_stops_before_touching_anything()

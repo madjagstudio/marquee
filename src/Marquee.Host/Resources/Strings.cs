@@ -22,6 +22,42 @@ internal static class Strings
 
     public static string SourceUnavailable(string source, string reason) => Format(nameof(SourceUnavailable), source, reason);
 
+    public static string MissingSensor(string key, string source, double seconds) => Format(nameof(MissingSensor), key, source, seconds);
+    public static string SensorSourceLhmFallback => Get(nameof(SensorSourceLhmFallback));
+    public static string MissingHardwareFallback => Get(nameof(MissingHardwareFallback));
+    public static string MissingHardwareHwInfo => Get(nameof(MissingHardwareHwInfo));
+    public static string MissingGpuDriverChange(string changes) => Format(nameof(MissingGpuDriverChange), changes);
+    public static string GpuDriverChangeDetail(string adapter, string previous, string current) => Format(nameof(GpuDriverChangeDetail), adapter, previous, current);
+    public static string GpuDriverCheckFailed(string reason) => Format(nameof(GpuDriverCheckFailed), reason);
+
+    public static string HardwareFallbackSource => Get(nameof(HardwareFallbackSource));
+    public static string HardwareFallbackActivated(string key) => Format(nameof(HardwareFallbackActivated), key);
+    public static string HardwarePrimaryRestored(string key) => Format(nameof(HardwarePrimaryRestored), key);
+
+    public static string GpuDriverChanged(string adapter, string previous, string current) => Format(nameof(GpuDriverChanged), adapter, previous, current);
+    public static string GpuDriverReadFailed(string reason) => Format(nameof(GpuDriverReadFailed), reason);
+    public static string GpuDriverHistoryInvalid(string path) => Format(nameof(GpuDriverHistoryInvalid), path);
+    public static string GpuDriverHistoryReadFailed(string path, string reason) => Format(nameof(GpuDriverHistoryReadFailed), path, reason);
+    public static string GpuDriverHistorySaveFailed(string path, string reason) => Format(nameof(GpuDriverHistorySaveFailed), path, reason);
+
+    public static string SensorSourceLhm => Get(nameof(SensorSourceLhm));
+    public static string SensorSourceHwInfo => Get(nameof(SensorSourceHwInfo));
+    public static string SensorSourceHardwareDisabled => Get(nameof(SensorSourceHardwareDisabled));
+    public static string SensorSourcePresentMon => Get(nameof(SensorSourcePresentMon));
+    public static string SensorSourcePresentMonDisabled => Get(nameof(SensorSourcePresentMonDisabled));
+    public static string SensorSourceClaudeSessions => Get(nameof(SensorSourceClaudeSessions));
+    public static string SensorSourceClaudeSessionsDisabled => Get(nameof(SensorSourceClaudeSessionsDisabled));
+    public static string SensorSourceClaudeUsage => Get(nameof(SensorSourceClaudeUsage));
+    public static string SensorSourceClaudeUsageDisabled => Get(nameof(SensorSourceClaudeUsageDisabled));
+    public static string SensorSourceClaudeShared => Get(nameof(SensorSourceClaudeShared));
+    public static string SensorSourceClaudeBridgeUsageDisabled => Get(nameof(SensorSourceClaudeBridgeUsageDisabled));
+    public static string SensorSourceClaudeBridge => Get(nameof(SensorSourceClaudeBridge));
+    public static string SensorSourceCodex => Get(nameof(SensorSourceCodex));
+    public static string SensorSourceCodexDisabled => Get(nameof(SensorSourceCodexDisabled));
+    public static string SensorSourceCustom => Get(nameof(SensorSourceCustom));
+    public static string SensorSourceCustomDisabled => Get(nameof(SensorSourceCustomDisabled));
+    public static string SensorSourceUnknown => Get(nameof(SensorSourceUnknown));
+
     public static string FpsNeedsAdministrator => Get(nameof(FpsNeedsAdministrator));
 
     public static string NoTheme => Get(nameof(NoTheme));

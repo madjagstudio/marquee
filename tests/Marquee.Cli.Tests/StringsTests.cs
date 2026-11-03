@@ -9,8 +9,28 @@ namespace Marquee.Cli.Tests;
 public class StringsTests
 {
     [Fact]
+    public void Hardware_key_diagnostics_and_help_use_translated_resources()
+    {
+        using var resources = SwappedResources.Pseudo();
+        using var console = new ConsoleCapture();
+
+        var result = SensorsCommand.Run(new() { KeysOnly = true },
+            loadConfig: (_, _) => new(), create: (_, _) => null,
+            createAgents: (_, _) => throw new InvalidOperationException("No agents in keys-only mode."));
+
+        Assert.Equal(1, result);
+        Assert.Empty(console.Out);
+        Assert.Contains("[!Warning: [!No hardware source returned any fresh hardware keys.!]!]", console.Error);
+        Assert.StartsWith("[!Usage:", Strings.Usage);
+        Assert.Contains("--primary-only", Strings.Usage);
+        Assert.Contains("--keys-only", Strings.Usage);
+    }
+
+    [Fact]
     public void Sharing_usage_success_and_failure_text_come_from_resources()
     {
+        var elevated = Strings.ThemeElevated;
+        var retained = Strings.ThemeRetainedBackup("backup");
         using var resources = SwappedResources.Pseudo();
         using var root = new TempTheme("canvas: { orientation: landscape }\n");
         var validator = new Marquee.Core.Themes.Validation.ThemeValidator((_, _, _) => TimeSpan.Zero,
@@ -19,19 +39,26 @@ public class StringsTests
         Assert.Contains("marquee theme import <zip> [--name NAME] [--replace]", Strings.Usage);
         using var console = new ConsoleCapture();
         var themes = Path.Combine(root.Folder, "themes");
+        var output = Path.Combine(root.Folder, "shared.zip");
+        var installed = Path.Combine(themes, "shared");
         Assert.Equal(0, ThemeCommand.Run(["export", ".", "shared.zip"], validator, themes, root.Folder, () => false));
-        Assert.Contains("[!Exported theme to ", console.Out);
+        Assert.Contains(Strings.ThemeExportSucceeded(output) + Environment.NewLine, console.Out);
         Assert.Equal(0, ThemeCommand.Run(["import", "shared.zip"], validator, themes, root.Folder, () => false));
-        Assert.Contains("[!Imported theme to ", console.Out);
+        Assert.Contains(Strings.ThemeImportSucceeded(installed) + Environment.NewLine, console.Out);
         Assert.Equal(1, ThemeCommand.Run(["import", "shared.zip"], validator, themes, root.Folder, () => false));
-        Assert.StartsWith("[![!The theme name already exists.", console.Error);
-        Assert.Equal("[!Theme sharing does not run as administrator. Run this command from a normal terminal.!]", Strings.ThemeElevated);
-        Assert.StartsWith("[!The import succeeded,", Strings.ThemeRetainedBackup("backup"));
+        Assert.Equal(Strings.ThemeFailureDetail(Strings.ThemeImportExists, installed)
+            + Environment.NewLine, console.Error);
+        Assert.Equal($"[!{elevated}!]", Strings.ThemeElevated);
+        Assert.Equal($"[!{retained}!]", Strings.ThemeRetainedBackup("backup"));
     }
 
     [Fact]
     public void Messages_come_from_the_compiled_English_resources()
     {
+        using var culture = new CultureScope("");
+        var english = StringResources.English(Strings.ResourceManager);
+        Assert.Equal(english[nameof(Strings.ThemeAccessDenied)], Strings.ThemeAccessDenied);
+        Assert.Equal(english[nameof(Strings.ThemeTemporarilyLocked)], Strings.ThemeTemporarilyLocked);
         Assert.Equal("No supported screens found.", Strings.NoSupportedScreens);
         Assert.Equal("Sent logo.png to File sink.", Strings.SentImage("logo.png", "File sink"));
     }

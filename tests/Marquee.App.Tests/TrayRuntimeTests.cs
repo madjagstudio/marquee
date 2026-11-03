@@ -3,6 +3,7 @@ using Marquee.App.Tests.TestSupport;
 using Marquee.Core.Devices;
 using Marquee.Core.Logging;
 using Marquee.Host;
+using Marquee.Tests.TestSupport;
 
 namespace Marquee.App.Tests;
 
@@ -15,7 +16,7 @@ public sealed class TrayRuntimeTests : IDisposable
     readonly TempDir _dir = new();
     readonly FakeServices _services;
     readonly TrayPaths _paths;
-    readonly string _marker = $@"Local\Marquee-Test-Screen-{Guid.NewGuid():N}";
+    readonly string _marker = new TestKernelNames().Local("Screen");
     readonly ConcurrentQueue<string> _configErrors = new();
     readonly ConcurrentQueue<ScreenBusyInfo> _busy = new();
     readonly ConcurrentQueue<HandoverResult> _handovers = new();
@@ -40,9 +41,9 @@ public sealed class TrayRuntimeTests : IDisposable
     string Theme(string folder, string name, string layout = Fill) =>
         Path.GetDirectoryName(_dir.Write(Path.Combine(folder, name, "layout.yaml"), layout))!;
 
-    TrayRuntime Start(TimeSpan? retryEvery = null)
+    TrayRuntime Start(TimeSpan? retryEvery = null, TimeProvider? time = null)
     {
-        _runtime = new TrayRuntime(_paths, _log, _services, _marker, retryEvery);
+        _runtime = new TrayRuntime(_paths, _log, _services, _marker, retryEvery, time);
         _runtime.ConfigFailed += _configErrors.Enqueue;
         _runtime.ConfigApplied += () => Interlocked.Increment(ref _configsApplied);
         _runtime.ScreenBusy += _busy.Enqueue;
@@ -53,6 +54,97 @@ public sealed class TrayRuntimeTests : IDisposable
 
     /// config.yaml as a user's editor saves it: written, then picked up by the watcher.
     void WriteConfig(string yaml) => File.WriteAllText(_paths.ConfigFile, yaml);
+
+    [Fact]
+    public void Missing_readings_reach_problems_once_and_clear_on_recovery_and_stop()
+    {
+        _services.DriverChanges = [new("Radeon", "31", "32")];
+        var time = new ManualClock();
+        Theme("user", "sensors", """
+            canvas: { orientation: landscape, fps: 10 }
+            widgets:
+              - { type: value, at: [0, 0], size: [200, 40], source: gpu.temp }
+            """);
+        WriteConfig("theme: sensors\nsensors: lhm\nproviders: { claude: off, codex: off, fps: off }\n");
+        var runtime = Start(time: time);
+        Assert.True(runtime.IsRunning);
+        Assert.Empty(runtime.MissingSensorProblems);
+        Assert.Empty(runtime.MissingSensorKeys);
+        time.Advance(29);
+        Assert.Empty(runtime.MissingSensorProblems);
+        Assert.Empty(runtime.MissingSensorKeys);
+        time.Advance(1);
+        Assert.True(Wait.Until(() => runtime.MissingSensorProblems.Count == 1));
+        const string warning = "No reading for 'gpu.temp' from lhm (LibreHardwareMonitor, with HWiNFO fallback) for 30 seconds; the current theme uses this key. " +
+            "For automatic fallback, start HWiNFO with Settings > Shared Memory Support enabled. " +
+            "Windows reported a GPU driver change at startup (Radeon: 31 -> 32); it may be the cause.";
+        var snapshot = runtime.MissingSensorProblems;
+        var keySnapshot = runtime.MissingSensorKeys;
+        Assert.Equal(warning, Assert.Single(snapshot));
+        Assert.Equal(["gpu.temp"], runtime.MissingSensorKeys);
+        Assert.Equal(warning, Assert.Single(runtime.Problems));
+        Assert.Equal(snapshot, runtime.MissingSensorProblems);
+        Assert.Single(_log.Entries, entry => entry == "warn: " + warning);
+
+        _services.AgentFault = "provider offline";
+        Assert.True(Wait.Until(() => runtime.Problems.Count == 2));
+        Assert.Equal(["ClaudeUsage failed: provider offline", warning], runtime.Problems);
+        var broken = Theme("user", "broken", "canvas: { orientation: sideways }");
+        Assert.False(runtime.SwitchTheme(broken));
+        Assert.True(Wait.Until(() => runtime.ThemeError is not null));
+        var problems = runtime.Problems;
+        Assert.Equal(3, problems.Count);
+        Assert.StartsWith("Theme error: ", problems[0]);
+        Assert.Equal("ClaudeUsage failed: provider offline", problems[1]);
+        Assert.Equal(warning, problems[2]);
+
+        _services.Sensors!.Set("gpu.temp", 42, TimeSpan.FromSeconds(5));
+        Assert.True(Wait.Until(() => runtime.MissingSensorProblems.Count == 0));
+        Assert.DoesNotContain(warning, runtime.Problems);
+        Assert.Empty(runtime.MissingSensorKeys);
+        Assert.Equal(warning, Assert.Single(snapshot));
+        Assert.Equal(["gpu.temp"], keySnapshot); // old snapshots stay safe to read
+
+        runtime.Dispose();
+        Assert.Empty(runtime.MissingSensorProblems);
+        Assert.Empty(runtime.MissingSensorKeys);
+        Assert.DoesNotContain(warning, runtime.Problems);
+        _services.AgentFault = null;
+        // A new run starts without readings; stopping while its warning is active must clear it too.
+        runtime = Start(time: time);
+        time.Advance(30);
+        Assert.True(Wait.Until(() => runtime.MissingSensorProblems.Count == 1));
+        runtime.Dispose();
+        Assert.Empty(runtime.MissingSensorProblems);
+        Assert.Empty(runtime.MissingSensorKeys);
+        Assert.Empty(runtime.Problems);
+    }
+
+    [Fact]
+    public void Missing_readings_are_empty_without_an_engine()
+    {
+        WriteConfig("theme: nowhere\n");
+        var runtime = Start();
+        Assert.Empty(runtime.MissingSensorProblems);
+        Assert.Empty(runtime.MissingSensorKeys);
+        runtime.Dispose();
+        Assert.Empty(runtime.MissingSensorProblems);
+        Assert.Empty(runtime.MissingSensorKeys);
+    }
+
+    // The diagnostic timer still ticks normally; only elapsed time is advanced, so no 30-second sleep is needed.
+    sealed class ManualClock : TimeProvider
+    {
+        long _ticks;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddTicks(GetTimestamp());
+
+        public void Advance(int seconds) => Interlocked.Add(ref _ticks, TimeSpan.FromSeconds(seconds).Ticks);
+    }
 
     [Fact]
     public void Reopening_after_sleep_keeps_the_theme_settings_and_screen_marker()

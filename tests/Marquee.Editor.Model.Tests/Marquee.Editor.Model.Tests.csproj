@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <Compile Include="../Marquee.Core.Tests/TestSupport/GifWriter.cs" Link="TestSupport/GifWriter.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../themes/**/*.yaml" Link="BundledFormats/Themes/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

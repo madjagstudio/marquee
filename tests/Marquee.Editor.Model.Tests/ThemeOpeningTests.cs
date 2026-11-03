@@ -9,6 +9,15 @@ namespace Marquee.Editor.Model.Tests;
 /// opened read-only with an offer to make a copy), the copy's free name, and one editor per theme folder.
 public class ThemeOpeningTests
 {
+    [Fact]
+    public void Temporary_theme_and_data_roots_use_full_guids()
+    {
+        using var theme = TempTheme.With(Saving.Layout);
+        using var data = new TempFolder();
+        Assert.True(Guid.TryParseExact(Path.GetFileName(theme.Folder)["marquee-editor-".Length..], "N", out _));
+        Assert.True(Guid.TryParseExact(Path.GetFileName(data.Path)["marquee-editor-data-".Length..], "N", out _));
+    }
+
     sealed class Folders : IDisposable
     {
         public TempFolder Install { get; } = new();

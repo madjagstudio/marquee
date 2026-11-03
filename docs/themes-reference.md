@@ -165,7 +165,7 @@ Colors spread in a circle from a centre point outwards.
 
 Goes under `background:` in [layout.yaml](#layoutyaml).
 
-Each entry of `background:` is one layer, chosen by which of `fill`, `image`, `shader` or `video` it has. Layers cover the whole canvas and are drawn in order, the first at the bottom.
+Each entry of `background:` is one layer, chosen by which of `fill`, `image`, `shader` or `video` it has. Layers are drawn in order, the first at the bottom. Each layer has an optional box, defaulting to the whole canvas. Images and videos fit within the unrotated box; its content and box rotate together. Geometry also applies to fills and shaders.
 
 ### Every layer
 
@@ -173,6 +173,9 @@ Every layer takes these.
 
 | Key | Kind | Values | Default | What it does |
 |---|---|---|---|---|
+| `at` | point |  | `[0, 0]` | The unrotated top-left in theme pixels, relative to the canvas. Negative and fractional positions are supported. |
+| `size` | size | 1 to 8192 |  | The layer box's width and height. Omit for the current canvas's full width and height, even when `at` is supplied; the default follows canvas orientation changes. Independent of `at`. |
+| `rotate` | number (degrees) | -360 to 360 | `0` | Turns the layer clockwise about the resolved box's centre. |
 | `opacity` | number (fraction) | 0 to 1 | `1` | How solid the layer is: 0 hides it, 1 is fully solid. |
 | `blend` | choice | `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `add` | `normal` | How the layer mixes with the layers under it. |
 | `hidden` | true or false |  | `false` | Leaves the layer off the screen; `marquee validate` still checks it. |
@@ -198,13 +201,13 @@ A picture from the theme folder.
 
 ### Shader layer
 
-An SkSL shader that paints the canvas each frame. Marquee sets its `time`, `day` and `resolution` uniforms.
+An SkSL shader that paints the layer box each frame. Marquee sets its `time`, `day` and `resolution` uniforms.
 
 | Key | Kind | Values | Default | What it does |
 |---|---|---|---|---|
 | `shader` | file |  | required | The shader file (.sksl), relative to the theme folder. |
 | `uniforms` | uniforms | up to 32 |  | Binds the shader's other uniforms to numbers or expressions, one per component (up to 16). A missing or stale value is 0. |
-| `scale` | number (fraction) | 0.1 to 1 | `1` | Renders the shader at this fraction of the canvas size and stretches it up, which costs far less. |
+| `scale` | number (fraction) | 0.1 to 1 | `1` | Renders the shader at this fraction of the layer box size and stretches it up, which costs far less. |
 
 ### Video layer
 
@@ -343,7 +346,9 @@ A chart of sensors' recent values, newest at the right: one `source`, or up to 8
 | `min` | number |  |  | The value at the bottom. Left out, the scale fits the values shown; a columns graph's also takes in 0, so its columns rise from 0. |
 | `max` | number |  |  | The value at the top; more than min if both are set. Left out, the scale fits the values shown (and 0, on a columns graph). |
 | `points` | whole number | 2 to 600 | `60` | How many recent values span the width, one per sensor update. |
-| `grid` | block: [Graph grid](#graph-grid) |  |  | Horizontal lines at even steps of the scale, behind the data. |
+| `format` | format |  |  | The value format for the scale's top and bottom endpoint labels: a composite format such as "{0:0}%" or "{0:0}°", or an existing helper such as bytes or duration. Left out, numbers use 0.## (up to two decimals). |
+| `scale` | block: [Graph scale](#graph-scale) |  |  | Optional endpoint labels and gridlines following min/max or the graph's auto range. Absent means no overlay; an empty mapping enables the defaults. |
+| `grid` | block: [Graph grid](#graph-grid) |  |  | Horizontal lines behind the graph's data. Ignored while `scale` is enabled. |
 
 Each needs exactly one of `source` and `series`.
 
@@ -358,6 +363,20 @@ Horizontal lines across a graph at even steps of its scale, over the track and u
 | `lines` | whole number | 1 to 20 | `4` | How many lines; they split the height into one more band than this. |
 | `color` | color |  | `#FFFFFF26` | The lines' color. |
 | `width` | number (px) | at least 0 | `1` | How thick each line is; 0 draws none. |
+
+#### Graph scale
+
+Goes under `scale:` in [Graph](#graph).
+
+Top and bottom values at the plotted range's edges and faint interior gridlines, shared by all series. An empty mapping enables labels and three gridlines. When enabled, `scale` replaces `grid`, including when `gridlines` is 0. Disabling `scale` keeps its settings and restores `grid`.
+
+| Key | Kind | Values | Default | What it does |
+|---|---|---|---|---|
+| `enabled` | true or false |  | `true` | Show this overlay. |
+| `labels` | true or false |  | `true` | Show both endpoint values using the graph's format, independently of gridlines. |
+| `gridlines` | whole number | 0 to 20 | `3` | Exactly this many interior lines, splitting the height into N + 1 bands. |
+| `color` | color |  | `#FFFFFF26` | The one-theme-pixel-wide gridlines' color; label color belongs to label_style. |
+| `label_style` | style | only `font`, `size`, `weight`, `color`, `shadow`, `glow`, `letter_spacing`, `text_stroke`, `text_fill`, `italic`, `underline`, `strike`, `case`, `extends` |  | The endpoint letters: a named or inline style, defaulting to 12 px white text. Accepts the same letter-style keys as text spans, with extends allowed. Direct box/layout keys are errors; those inherited from named styles are stripped. |
 
 #### Graph series
 

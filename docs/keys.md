@@ -6,14 +6,30 @@ stale values display as `—`; a sample shown in the editor does not mean a live
 is available. Percentages below are on a 0–100 scale. Timestamps are Unix seconds.
 `*` in a table denotes a family of keys, not a literal key to bind.
 
+## Missing and stale readings
+
+Hardware readings expire after 5 seconds without an update. If a key used by the
+running theme has no fresh reading, a 30-second grace period follows, then Marquee
+logs one warning for that absence and shows it in the tray. A fresh reading clears
+the warning; a later absence starts a new grace period. Values remain blank/`—`
+or follow the theme's stale conditions while unavailable.
+
+The warning is not proof of a driver fault: check whether the source is enabled
+and supports the key. FPS keys do not warn when idle or disabled. Editor samples
+and pinned values are preview data, not live hardware readings.
+
 ## Hardware: CPU, GPU, RAM, fans and voltages
 
-Choose LibreHardwareMonitor (`sensors: lhm`, the default) or HWiNFO (`sensors: hwinfo`).
-HWiNFO must be running with Shared Memory Support enabled. Hardware values become
-stale after five seconds without an update. LibreHardwareMonitor CPU temperatures
-and motherboard sensors need the tray elevated and the PawnIO driver. If a sensor
-is unavailable on your board, try HWiNFO; some AMD GPUs expose only load and memory
-through LibreHardwareMonitor.
+The default `sensors: lhm` fills missing or expired keys automatically from HWiNFO,
+while fresh LibreHardwareMonitor values win. HWiNFO must already be running with
+**Settings → Shared Memory Support** enabled. There is no runtime fallback toggle;
+`sensors: hwinfo` selects only HWiNFO and `sensors: none` disables hardware.
+LibreHardwareMonitor CPU temperatures and motherboard sensors need Marquee running
+elevated and the [PawnIO](https://pawnio.eu/) driver. Start the tray through its logon
+task or run `marquee run` from an elevated terminal. If a sensor is unavailable on
+your board, try HWiNFO. Availability can change with driver and library versions; see the
+[GPU recovery steps](../README.md#hardware-sensors) to compare sources after a
+graphics driver update without changing theme keys.
 
 | Key | What it is | Unit | Source | Notes |
 | --- | --- | --- | --- | --- |
@@ -21,7 +37,7 @@ through LibreHardwareMonitor.
 | `cpu.load` | Total CPU usage | % | LibreHardwareMonitor or HWiNFO | CPU Total or Total CPU Usage. |
 | `cpu.clock` | Fastest reported CPU core clock | MHz | LibreHardwareMonitor or HWiNFO | Excludes bus, ring, uncore, memory, LLC and cache clocks. |
 | `cpu.power` | CPU package power | W | LibreHardwareMonitor or HWiNFO | Requires a matching package-power sensor. |
-| `cpu.voltage` | CPU core voltage | V | LibreHardwareMonitor or HWiNFO | Prefers the CPU's core reading, then motherboard Vcore, then average requested voltage (VID). LibreHardwareMonitor needs elevation. |
+| `cpu.voltage` | CPU core voltage | V | LibreHardwareMonitor or HWiNFO | Prefers the CPU's core reading, then motherboard Vcore, then average requested voltage (VID). LibreHardwareMonitor needs elevation and PawnIO. |
 | `gpu.temp` | GPU core temperature | °C | LibreHardwareMonitor or HWiNFO | GPU Core or GPU Temperature. |
 | `gpu.hotspot` | Hottest point on the GPU | °C | LibreHardwareMonitor or HWiNFO | GPU Hot Spot or GPU Hot Spot Temperature, from the preferred GPU. Missing when the GPU doesn't report one. |
 | `gpu.load` | GPU usage | % | LibreHardwareMonitor or HWiNFO | Prefers GPU Core, GPU Core Load, GPU Utilization, then D3D 3D. |
@@ -39,19 +55,13 @@ through LibreHardwareMonitor.
 | `ram.total` | Physical memory size | bytes | LibreHardwareMonitor or HWiNFO | Used plus available; missing unless the source reports both. |
 | `fan.*` | Each reported fan's speed | RPM | LibreHardwareMonitor or HWiNFO | Label becomes a lowercase slug: CPU Fan → `fan.cpu_fan`, Fan #1 → `fan.fan_1`. The first reading wins if labels produce the same key. |
 
-For each `gpu.*` key, the preferred GPU is the candidate with a matching reading
-reporting the most dedicated memory (total or used, depending on the source); ties
-retain source order. Its best matching label wins. LibreHardwareMonitor already
-orders GPUs by dedicated memory size. HWiNFO's GPU, dGPU and iGPU sensor names are
-all recognized, so an integrated GPU listed first does not take precedence over a
-card reporting more dedicated memory. Keys can still come from different GPUs if
-only one reports a matching reading.
-
-`gpu.vram_total`, `gpu.vram_free` and `gpu.vram_used_pct` come from one set of the
-GPU's memory figures, never a mix. When HWiNFO supplies only GPU D3D Memory Dedicated,
-`gpu.vram_used` is available but these three keys stay missing: neither size nor
-free memory can be inferred from usage alone. GPU Memory Usage and GPU D3D Memory
-Dynamic are not dedicated-memory capacity figures.
+For each `gpu.*` key, Marquee uses the GPU with that reading that reports the most
+dedicated memory (total or used). That's usually the graphics card, not integrated
+graphics. Ties keep the source's device order.
+On a multi-GPU PC, `gpu.*` keys can describe different cards even without fallback.
+Fallback can also mix sources. If readings disagree, compare labels, units and
+devices in `marquee sensors --raw` output for each source using the
+[comparison commands](../README.md#hardware-sensors).
 
 The `bytes` helper shows a byte key as a size. For free video memory out of the total:
 
@@ -63,8 +73,10 @@ On a 16 GB card with 3.4 GB in use, this reads "12.6 GB free of 16.0 GB".
 
 ## FPS
 
-PresentMon measures the foreground app. It needs the tray elevated and
-`providers.fps` enabled (the default). Marquee itself and the desktop compositor
+PresentMon measures the foreground app. It needs Marquee running elevated: the
+tray started by its logon task on an administrator account, or `marquee run` from
+an elevated terminal.
+It also needs `providers.fps` enabled (the default). Marquee itself and the desktop compositor
 are excluded. Values expire two seconds after the selected process's last frame;
 the desktop or an app that is not presenting frames has no fresh FPS reading.
 

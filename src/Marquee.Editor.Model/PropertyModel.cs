@@ -218,6 +218,11 @@ public sealed partial class PropertyModel
 
         return key.Kind switch
         {
+            SchemaKind.Style => row with
+            {
+                Children = StyleRows(targets.Select(target => (target.Widget, target.Path)).ToList(),
+                    targets.Select(target => target.Widget.Type).Distinct().ToList(), name, key.StyleKeys),
+            },
             SchemaKind.Block when ThemeSchema.Block(key.Of!) is { } block => row with { Children = BlockRows(name, targets, block) },
             SchemaKind.List when targets.Count == 1 && key.Of is { } of && ThemeSchema.Block(of) is { } block =>
                 row with { Items = Items(name, targets[0], block) },
@@ -227,6 +232,8 @@ public sealed partial class PropertyModel
 
     List<PropertyRow> BlockRows(string name, IReadOnlyList<PropertyTarget> targets, SchemaBlock block) =>
         block.Keys
+            // The effective-state toggle above the styling controls also handles an absent scale.
+            .Where(key => block.Id != "graph.scale" || key.Name != "enabled")
             .Where(key => targets.All(target => Applies(key, target.Widget.Type)))
             .Select(key => Row($"{name}.{key.Name}", targets.Select(target =>
                 new PropertyTarget(target.Widget, target.Path.Child(key.Name), key, target.Path) { Siblings = block.Keys, Groups = block })
@@ -244,10 +251,7 @@ public sealed partial class PropertyModel
             var rows = block.Keys.Select(key =>
             {
                 var target = new PropertyTarget(list.Widget, path.Child(key.Name), key, path) { Siblings = block.Keys, Groups = block };
-                var row = Row($"{prefix}.{key.Name}", [target]);
-                return key.Kind == SchemaKind.Style
-                    ? row with { Children = StyleRows([(list.Widget, target.Path)], [list.Widget.Type], row.Name, key.StyleKeys) }
-                    : row;
+                return Row($"{prefix}.{key.Name}", [target]);
             }).ToList();
             return new PropertyItem(i, path, rows);
         }).ToList();
@@ -273,11 +277,14 @@ public sealed partial class PropertyModel
             if (allowed.Count > 0 ? !allowed.Contains(key.Name) : Target != PropertyTargetKind.Style && !types.All(type => Applies(key, type))) continue;
             var targets = owners.Select(owner => StyleTarget(owner.Widget, owner.Style, [key.Name], key)).ToList();
             var row = Row($"{name}.{key.Name}", targets) with { Inherited = Inherited(named, [key.Name]) };
+            // Scale labels have their own renderer fallback, independent of the graph's main style.
+            if (name == "scale.label_style" && key.Name == "size" && types.All(type => type == "graph"))
+                row = row with { Default = ThemeSchema.GraphScale.Key("label_style")!.StyleDefaults[key.Name] };
             if (key.Kind == SchemaKind.Block && ThemeSchema.Block(key.Of!) is { } block)
             {
                 row = row with
                 {
-                    Children = block.Keys.Where(inner => Target == PropertyTargetKind.Style || types.All(type => Applies(inner, type))).Select(inner =>
+                    Children = block.Keys.Where(inner => allowed.Count > 0 || Target == PropertyTargetKind.Style || types.All(type => Applies(inner, type))).Select(inner =>
                         Row($"{row.Name}.{inner.Name}", owners.Select(owner => StyleTarget(owner.Widget, owner.Style, [key.Name, inner.Name], inner)).ToList())
                             with { Inherited = Inherited(named, [key.Name, inner.Name]) }).ToList(),
                 };

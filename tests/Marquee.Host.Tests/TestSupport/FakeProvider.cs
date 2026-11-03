@@ -7,6 +7,9 @@ namespace Marquee.Host.Tests.TestSupport;
 sealed class FakeProvider(string name) : ISensorProvider
 {
     volatile bool _disposed;
+    int _polls;
+
+    public int Polls => Volatile.Read(ref _polls);
 
     public string Name => name;
 
@@ -18,6 +21,7 @@ sealed class FakeProvider(string name) : ISensorProvider
 
     public void Poll(SensorStore store)
     {
+        Interlocked.Increment(ref _polls);
         if (Fault is { } fault) throw fault;
     }
 

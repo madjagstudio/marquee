@@ -24,7 +24,8 @@ public sealed class ThemeAssets : IDisposable
     // Set from the thread that disposes the cache, read by the render thread.
     volatile bool _detached;
 
-    SKRect _canvas; // what video layers are fitted to
+    SKRect _canvas; // design canvas, also the legacy fit target for implicit video layers
+    internal SKRect VideoCanvas => _canvas;
 
     ThemeAssets(ThemeAssetCache? cache) => Cache = cache;
 
@@ -76,6 +77,7 @@ public sealed class ThemeAssets : IDisposable
             var fonts = widgets.SelectMany(w => w.When.Select(r => r.Style).Prepend(w.Style))
                 .Concat(widgets.OfType<SpansWidget>().SelectMany(w => w.Spans).Select(span => span.Style))
                 .Concat(widgets.OfType<ValueWidget>().SelectMany(w => w.Spans ?? []).Select(span => span.Style))
+                .Concat(widgets.OfType<GraphWidget>().Select(w => w.Scale?.LabelStyle).OfType<StyleSpec>())
                 .Select(s => s.Font)
                 .OfType<string>()
                 .Distinct(StringComparer.OrdinalIgnoreCase);
@@ -106,9 +108,13 @@ public sealed class ThemeAssets : IDisposable
     /// The compiled shader for a layer, or null if it was skipped (see the theme's warnings).
     public SKRuntimeEffect? Shader(ShaderLayer layer) => _detached ? null : _shaders.GetValueOrDefault(layer);
 
-    /// The playing clip for a layer, fitted to the canvas, or null if it was skipped (see the theme's warnings). Render
-    /// thread only: a clip from a cache may be shared with another theme, whose canvas it was last fitted to.
-    public VideoPlayer? Video(VideoLayer layer) => Fitted(_videos.GetValueOrDefault(layer), layer.Fit, _canvas);
+    /// The playing clip for a layer, fitted to its resolved box, or null if it was skipped (see the theme's warnings).
+    /// Render thread only: a clip from a cache may be shared with another theme, whose box it was last fitted to.
+    public VideoPlayer? Video(VideoLayer layer) => Video(layer, layer.Fit, layer.ResolveBounds(_canvas));
+
+    /// Fits the original layer's player to a preview copy's box without opening another decoder.
+    internal VideoPlayer? Video(VideoLayer original, ImageFit fit, SKRect area) =>
+        Fitted(_videos.GetValueOrDefault(original), fit, area);
 
     /// The playing clip for a video widget, fitted to its box, or null if it was skipped (see the theme's warnings) or
     /// is hidden. Render thread only: a clip from a cache may be shared with another theme, the editor's last one, whose

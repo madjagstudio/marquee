@@ -117,7 +117,7 @@ testing before release.
 
     marquee devices
     marquee show-image <file> [--orientation portrait|portrait-flipped|landscape|landscape-flipped] [--brightness 0-100] [--repeat N] [--sink <folder>]
-    marquee sensors [--sensors lhm|hwinfo|none] [--no-claude-usage] [--raw] [--config <file>]
+    marquee sensors [--sensors lhm|hwinfo|none] [--no-claude-usage] [--raw | --keys-only] [--primary-only] [--config <file>]
     marquee run [<theme-folder>] [--orientation ...] [--fps 1-60] [--sensors lhm|hwinfo|none] [--preview] [--sink <folder>] [--frames N]
                 [--http-port 1024-65535 | --no-http] [--no-claude-usage] [--no-fps] [--config <file>]
     marquee validate <theme-folder|zip> [--fps 1-60]
@@ -664,8 +664,20 @@ Choose the source with `--sensors` or `sensors:` in `config.yaml`:
 - **LibreHardwareMonitor** (`lhm`, the default) reads sensors directly. CPU temperatures and motherboard sensors
   need administrator rights and the [PawnIO](https://pawnio.eu/) driver, which you install separately.
 - **HWiNFO** (`hwinfo`) reads HWiNFO's shared memory. Start HWiNFO and enable **Settings → Shared Memory Support**.
-  Some AMD cards, such as the Radeon RX 7800 XT, give no temperature, clock or power through LibreHardwareMonitor;
-  HWiNFO reads those.
+- **None** (`none`) disables hardware readings.
+
+For missing-reading warnings and HWiNFO fallback, see the [sensor key reference](docs/keys.md#missing-and-stale-readings).
+
+If GPU temperature, clock or power disappears after a graphics driver update, compare:
+
+```powershell
+marquee sensors --sensors lhm --primary-only --no-claude-usage --raw
+marquee sensors --sensors hwinfo --no-claude-usage --raw
+```
+
+To select only HWiNFO instead, set `sensors: hwinfo` in `config.yaml`. `--primary-only` disables fallback only for
+that diagnostic listing; `--keys-only` prints fresh hardware key names, skips agents and sends diagnostics to stderr
+(it cannot be combined with `--raw`). Marquee does not change drivers.
 
 ## Game FPS
 
@@ -721,7 +733,8 @@ administrator) and Marquee makes it again, safely.
 Known limitations:
 
 - Tray rendering reaches 22 fps, not 30; the cause isn't known yet.
-- LibreHardwareMonitor doesn't report GPU temperature, clock or power on the tested RX 7800 XT; use HWiNFO for those.
+- Graphics driver changes can leave LibreHardwareMonitor without temperature, hotspot, clock or power readings.
+  HWiNFO recovery depends on available shared-memory readings; see [recovery steps](#hardware-sensors).
 
 ## Licence and third-party notices
 

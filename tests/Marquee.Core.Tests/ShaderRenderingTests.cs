@@ -1,5 +1,6 @@
 using System.Text;
 using Marquee.Core.Sensors;
+using Marquee.Core.Rendering;
 using Marquee.Core.Tests.TestSupport;
 using SkiaSharp;
 
@@ -7,6 +8,37 @@ namespace Marquee.Core.Tests;
 
 public class ShaderRenderingTests
 {
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0.5)]
+    public void Boxed_shader_coordinates_and_resolution_follow_the_rendered_box(float scale)
+    {
+        using var folder = Theme($"  - {{ shader: s.sksl, at: [100, 100], size: [200, 100], scale: {scale.ToString(System.Globalization.CultureInfo.InvariantCulture)} }}",
+            ("s.sksl", "uniform float2 resolution; half4 main(float2 p) { return half4(p / resolution, resolution.x / 200.0, 1); }"));
+        using var theme = folder.Load();
+        Assert.Empty(theme.Warnings);
+        using var image = Frames.Render(theme, TestSensors.Of());
+        var blue = (byte)MathF.Round(scale * 255);
+        Pixels.AssertNear(new SKColor(0, 128, blue), At(image, 100, 150), 3);
+        Pixels.AssertNear(new SKColor(255, 128, blue), At(image, 299, 150), 3);
+        Pixels.AssertNear(new SKColor(128, 0, blue), At(image, 200, 100), 3);
+        Pixels.AssertNear(new SKColor(128, 255, blue), At(image, 200, 199), 3);
+        Pixels.AssertNear(SKColors.Black, At(image, 99, 150), 0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Shader_framing_and_resolution_distinguish_implicit_output_from_explicit_design_boxes(bool placed)
+    {
+        using var folder = Theme("  - shader: s.sksl\n" + (placed ? "    size: [1920, 480]\n" : ""),
+            ("s.sksl", "uniform float2 resolution; half4 main(float2 p) { return half4(p / resolution, resolution.x / 1920.0, 1); }"));
+        using var theme = folder.Load();
+        using var renderer = new ThemeRenderer(theme, new SKSizeI(400, 100), SKRect.Create(960, 240, 400, 100));
+        using var image = renderer.Render(TestSensors.Of(), TimeSpan.Zero);
+        Pixels.AssertNear(placed ? new SKColor(128, 128, 255) : new SKColor(0, 1, 53), At(image, 0, 0), 2);
+    }
+
     /// Red follows x across the canvas, green is time / 10 s, blue is the bound `level`.
     const string Probe = """
         uniform float time;

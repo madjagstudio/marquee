@@ -19,20 +19,48 @@ public sealed class WindowSignal : IDisposable
     const int AsfwAny = -1;
 
     readonly EventWaitHandle _event;
-    readonly RegisteredWaitHandle _wait;
+    readonly ManualResetEvent _stop = new(false);
+    readonly Thread _listener;
+    bool _disposed;
 
-    WindowSignal(EventWaitHandle signal, RegisteredWaitHandle wait)
+    // A thread of its own rather than a thread-pool registered wait: Dispose joins it, so the last handle to the
+    // event closes before Dispose returns. The pool can report an unregistered wait done before it lets go of the
+    // handle, which left the name, and so a Send that succeeds, for a moment after the editor closed. The thread
+    // closes both handles itself as it ends, so they're released even if Dispose stops waiting for it.
+    WindowSignal(EventWaitHandle signal, SynchronizationContext ui, Action show)
     {
         _event = signal;
-        _wait = wait;
+        _listener = new Thread(() =>
+        {
+            try
+            {
+                // Stop first: WaitAny returns the lowest signalled index, so a stream of signals can't hold it open.
+                WaitHandle[] handles = [_stop, _event];
+                while (WaitHandle.WaitAny(handles) == 1) ui.Post(_ => show(), null);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+            {
+                // The UI is shutting down and can't take the post: stop listening rather than take the editor down.
+            }
+            finally
+            {
+                _event.Dispose();
+                _stop.Dispose();
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "Marquee window signal",
+        };
+        _listener.Start();
     }
 
     /// The event's name for `themeFolder`.
     public static string NameFor(string themeFolder) => ThemeIdentity.MutexName(themeFolder) + ".Show";
 
-    /// Listens for `themeFolder`'s signal until disposed, posting `show` to `ui` each time it comes. Null when the name
-    /// is held by something this user can't open: the editor works on, and a second one says the theme is open
-    /// already instead of bringing this window forward.
+    /// Listens for `themeFolder`'s signal until disposed, posting `show` to `ui` each time it comes. `ui.Post` must not
+    /// block: Dispose waits for the listener. Null when the name is held by something this user can't open: the
+    /// editor works on, and a second one says the theme is open already instead of bringing this window forward.
     public static WindowSignal? Listen(string themeFolder, SynchronizationContext ui, Action show)
     {
         EventWaitHandle signal;
@@ -45,9 +73,7 @@ public sealed class WindowSignal : IDisposable
             return null;
         }
 
-        var wait = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => ui.Post(_ => show(), null), null,
-            Timeout.Infinite, executeOnlyOnce: false);
-        return new WindowSignal(signal, wait);
+        return new WindowSignal(signal, ui, show);
     }
 
     /// Asks the editor that has `themeFolder` open to show its window. False when none answered within `patience`
@@ -79,10 +105,21 @@ public sealed class WindowSignal : IDisposable
         }
     }
 
+    /// Signals the listener to stop and waits up to two seconds. The listener owns and closes both handles.
     public void Dispose()
     {
-        _wait.Unregister(null);
-        _event.Dispose();
+        if (_disposed) return;
+        _disposed = true;
+        try
+        {
+            _stop.Set();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The listener already ended (a failed post) and closed both handles.
+            return;
+        }
+        _listener.Join(TimeSpan.FromSeconds(2));
     }
 
     [DllImport("user32.dll")]

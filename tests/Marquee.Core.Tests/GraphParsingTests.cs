@@ -12,7 +12,7 @@ public class GraphParsingTests
     const string Header = """
         canvas: { orientation: landscape }
         styles:
-          cpu: { stroke: { color: "#36D1DC" } }
+          cpu: { stroke: { color: "#36D1DC" }, size: 11, color: "#ABCDEF", padding: 4, wrap: true }
           gpu: { stroke: { color: "#FF5A36" } }
         widgets:
 
@@ -24,6 +24,161 @@ public class GraphParsingTests
     static ThemeException Error(string widgets) => Layouts.Error(Header + widgets);
 
     [Fact]
+    public void Complete_scale_example_parses()
+    {
+        var graph = Graph("""
+            - type: graph
+              at: [20, 20]
+              size: [300, 120]
+              source: cpu.load
+              min: 0
+              max: 100
+              format: "{0:0}%"
+              scale:
+                enabled: true
+                labels: true
+                gridlines: 3
+                color: "#FFFFFF26"
+                label_style: { size: 12, color: "#FFFFFF" }
+            """);
+        Assert.Equal("{0:0}%", graph.Format);
+        Assert.Equal(12, graph.Scale!.LabelStyle.Size);
+        Assert.Equal(SKColors.White, graph.Scale.LabelStyle.Color);
+    }
+
+    [Fact]
+    public void Empty_scale_enables_labels_and_three_faint_gridlines()
+    {
+        var graph = Graph("- { type: graph, at: [0, 0], size: [300, 120], source: cpu.load, scale: {} }");
+        var scale = Assert.IsType<GraphScale>(graph.Scale);
+        Assert.True(scale.Enabled);
+        Assert.True(scale.Labels);
+        Assert.Equal(3, scale.Gridlines);
+        Assert.Equal(new SKColor(255, 255, 255, 38), scale.Color);
+        Assert.Same(StyleSpec.Empty, scale.LabelStyle);
+        Assert.Null(graph.Format);
+    }
+
+    [Theory]
+    [InlineData(true, true, 0)]
+    [InlineData(true, false, 20)]
+    [InlineData(false, true, 3)]
+    public void Scale_settings_are_independent_and_keep_the_legacy_grid(bool enabled, bool labels, int gridlines)
+    {
+        var graph = Graph($$"""
+            - type: graph
+              at: [0, 0]
+              size: [300, 120]
+              source: cpu.load
+              grid: { lines: 7, color: "#123456", width: 2 }
+              scale: { enabled: {{enabled.ToString().ToLowerInvariant()}}, labels: {{labels.ToString().ToLowerInvariant()}}, gridlines: {{gridlines}}, color: transparent }
+            """);
+        Assert.Equal(new GraphScale(enabled, labels, gridlines, new SKColor(0, 0, 0, 0), StyleSpec.Empty), graph.Scale);
+        Assert.Equal(new GraphGrid(7, new SKColor(0x12, 0x34, 0x56), 2), graph.Grid);
+    }
+
+    [Theory]
+    [InlineData("cpu")]
+    [InlineData("{ extends: cpu, size: 14 }")]
+    public void Label_styles_strip_inherited_box_keys(string style)
+    {
+        // The named cpu style contains a stroke, which belongs to the graph's box.
+        var graph = Graph($"- {{ type: graph, at: [0, 0], size: [300, 120], source: cpu.load, scale: {{ label_style: {style} }} }}");
+        Assert.Null(graph.Scale!.LabelStyle.Stroke);
+        Assert.Null(graph.Scale.LabelStyle.Padding);
+        Assert.Null(graph.Scale.LabelStyle.Wrap);
+        Assert.Equal(style == "cpu" ? 11 : 14, graph.Scale.LabelStyle.Size);
+        Assert.Equal(new SKColor(0xAB, 0xCD, 0xEF), graph.Scale.LabelStyle.Color);
+    }
+
+    [Theory]
+    [InlineData("{0:0}%")]
+    [InlineData("{0:0}°")]
+    [InlineData("bytes")]
+    [InlineData("duration")]
+    [InlineData("time:HH:mm")]
+    public void Graph_format_uses_existing_value_formats(string format)
+    {
+        var graph = Graph($"- {{ type: graph, at: [0, 0], size: [300, 120], series: [{{ source: cpu.load }}, {{ source: gpu.load }}], format: '{format}' }}");
+        Assert.Equal(format, graph.Format);
+        Assert.Null(graph.Scale);
+    }
+
+    [Theory]
+    [InlineData("gridlines: -1", "scale.gridlines must be between 0 and 20")]
+    [InlineData("gridlines: 21", "scale.gridlines must be between 0 and 20")]
+    [InlineData("gridlines: 2.5", "scale.gridlines must be a whole number")]
+    [InlineData("enabled: 1", "scale.enabled must be true or false")]
+    [InlineData("enabled: null", "scale.enabled must be true or false")]
+    [InlineData("enabled: []", "scale.enabled must be a single value")]
+    [InlineData("enabled: {}", "scale.enabled must be a single value")]
+    [InlineData("enabled: yes", "scale.enabled must be true or false")]
+    [InlineData("labels: 1", "scale.labels must be true or false")]
+    [InlineData("colour: transparent", "Unknown key 'colour' in scale")]
+    [InlineData("color: red", "scale.color: 'red' is not a color")]
+    [InlineData("label_style: missing", "Unknown style 'missing'")]
+    [InlineData("label_style: { fill: transparent }", "can't set 'fill'")]
+    [InlineData("label_style: { extends: cpu, padding: 3 }", "can't set 'padding'")]
+    public void Invalid_scale_fields_name_their_line_even_when_hidden_or_disabled(string field, string reason)
+    {
+        foreach (var hidden in new[] { false, true })
+        foreach (var disabled in new[] { false, true })
+        {
+            // Don't duplicate enabled when testing that field itself.
+            var enabled = disabled && !field.StartsWith("enabled:", StringComparison.Ordinal) ? "enabled: false" : "";
+            var ex = Error($$"""
+                - type: graph
+                  at: [0, 0]
+                  size: [300, 120]
+                  source: cpu.load
+                  hidden: {{hidden.ToString().ToLowerInvariant()}}
+                  scale:
+                    {{field}}
+                    {{enabled}}
+                """);
+            Assert.Equal(12, ex.Line);
+            Assert.Contains(reason, ex.Reason);
+        }
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    [InlineData("3")]
+    [InlineData("null")]
+    [InlineData("~")]
+    [InlineData("''")]
+    [InlineData("[]")]
+    public void Scale_requires_a_mapping(string scale)
+    {
+        var ex = Error($"- {{ type: graph, at: [0, 0], size: [300, 120], source: cpu.load, scale: {scale} }}");
+        Assert.Equal(6, ex.Line);
+        Assert.Equal("scale must be a mapping of keys to values", ex.Reason);
+    }
+
+    [Theory]
+    [InlineData("{0", "not a valid .NET format string")]
+    [InlineData("percent", "never shows the value")]
+    [InlineData("{0:F999999999}", "too many digits")]
+    [InlineData("{0,1000000}", "pads the value")]
+    [InlineData("{0,-1000000}", "pads the value")]
+    [InlineData("{0:0.000000000000000000000000000000000}", "too long")]
+    public void Invalid_graph_formats_use_the_shared_limits_and_source_line(string format, string reason)
+    {
+        var ex = Error($$"""
+            - type: graph
+              at: [0, 0]
+              size: [300, 120]
+              source: cpu.load
+              hidden: true
+              scale: { enabled: false }
+              format: '{{format}}'
+            """);
+        Assert.Equal(12, ex.Line);
+        Assert.Contains(reason, ex.Reason);
+    }
+
+    [Fact]
     public void Single_source_is_one_series_drawn_as_a_line_with_the_graphs_own_style()
     {
         var graph = Graph("- { type: graph, at: [0, 0], size: [400, 100], source: gpu.load }");
@@ -33,6 +188,8 @@ public class GraphParsingTests
         Assert.Same(StyleSpec.Empty, series.Style);
         Assert.Equal(GraphKind.Line, graph.Kind);
         Assert.Null(graph.Grid);
+        Assert.Null(graph.Scale);
+        Assert.Null(graph.Format);
         Assert.NotNull(graph.Source);
     }
 
@@ -72,6 +229,7 @@ public class GraphParsingTests
         var graph = Graph("- { type: graph, at: [0, 0], size: [400, 100], source: gpu.load, grid: {} }");
 
         Assert.Equal(new GraphGrid(4, new SKColor(0xFF, 0xFF, 0xFF, 0x26), 1), graph.Grid);
+        Assert.Null(graph.Scale);
     }
 
     [Fact]

@@ -1,10 +1,12 @@
+using Marquee.Tests.TestSupport;
+
 namespace Marquee.Host.Tests;
 
 /// The marker the tray holds while it wants the screen. Each test uses a name of its own, so they never meet the real
 /// tray's marker or each other's.
 public class TrayScreenTests
 {
-    static string UniqueName() => $@"Local\Marquee-Test-Screen-{Guid.NewGuid():N}";
+    static string UniqueName() => new TestKernelNames().Local("Screen");
 
     [Fact]
     public void The_marker_is_held_until_it_is_let_go()
@@ -13,6 +15,37 @@ public class TrayScreenTests
 
         using (TrayScreen.Hold(name))
             Assert.True(TrayScreen.IsHeld(name));
+
+        Assert.False(TrayScreen.IsHeld(name));
+    }
+
+    [Fact]
+    public void Releasing_one_scope_leaves_the_other_marker_held()
+    {
+        var firstName = UniqueName();
+        var secondName = UniqueName();
+        using var second = TrayScreen.Hold(secondName);
+        using (TrayScreen.Hold(firstName))
+        {
+            Assert.True(TrayScreen.IsHeld(firstName));
+            Assert.True(TrayScreen.IsHeld(secondName));
+        }
+
+        Assert.False(TrayScreen.IsHeld(firstName));
+        Assert.True(TrayScreen.IsHeld(secondName));
+    }
+
+    [Fact]
+    public void A_duplicate_name_keeps_the_marker_until_the_last_handle_closes()
+    {
+        var name = UniqueName();
+        using (TrayScreen.Hold(name))
+        {
+            using (TrayScreen.Hold(name))
+                Assert.True(TrayScreen.IsHeld(name));
+
+            Assert.True(TrayScreen.IsHeld(name));
+        }
 
         Assert.False(TrayScreen.IsHeld(name));
     }

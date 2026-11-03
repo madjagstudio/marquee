@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Marquee.Core.Themes.Validation;
 using Marquee.Editor.Dialogs;
 using Marquee.Editor.Model;
@@ -38,13 +40,18 @@ public class ThemeImportFlowTests
         var zip = Zip(environment);
         using (var archive = ZipFile.Open(zip, ZipArchiveMode.Update))
         using (var writer = new StreamWriter(archive.CreateEntry("shortcut.url").Open())) writer.Write("untrusted shortcut");
+        ThemeIssue expectedIssue;
+        using (var prepared = ThemeImport.Prepare(zip, environment.Environment.ThemeValidator,
+            isElevated: () => false))
+            expectedIssue = Assert.Single(prepared.Report.Issues, item => item.File == "shortcut.url");
         environment.Dialogs.ThemeImportFile = zip;
         var folder = Finish(new ThemeImportFlow(environment.Environment).RunAsync());
         Assert.NotNull(folder);
         Assert.False(File.Exists(Path.Combine(folder, "shortcut.url")));
         var issue = Assert.Single(Assert.Single(environment.Dialogs.ThemeReports).Issues);
         Assert.Equal("shortcut.url", issue.File);
-        Assert.Contains("Skipped", issue.Message);
+        Assert.Equal(IssueSeverity.Warning, issue.Severity);
+        Assert.Equal(expectedIssue, issue);
     });
 
     [Fact]
@@ -242,6 +249,114 @@ public class ThemeImportFlowTests
             Assert.Empty(Directory.GetFileSystemEntries(environment.UserThemes));
         }
         Assert.Equal(Path.Combine(environment.UserThemes, "neon"), Finish(flow.RunAsync()));
+    });
+
+    [Fact]
+    public void Denied_folder_enumeration_shows_permission_guidance_and_allows_later_retry() => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        var original = environment.AddTheme("original");
+        var layout = Path.Combine(original, "layout.yaml");
+        var before = File.ReadAllBytes(layout);
+        environment.Dialogs.ThemeImportFile = Zip(environment);
+        var flow = new ThemeImportFlow(environment.Environment);
+        var folder = new DirectoryInfo(environment.UserThemes);
+        var originalAcl = folder.GetAccessControl().GetSecurityDescriptorSddlForm(AccessControlSections.Access);
+        var deniedAcl = folder.GetAccessControl();
+        using var identity = WindowsIdentity.GetCurrent();
+        deniedAcl.AddAccessRule(new FileSystemAccessRule(identity.User!, FileSystemRights.ListDirectory,
+            AccessControlType.Deny));
+        try
+        {
+            folder.SetAccessControl(deniedAcl);
+            Assert.True(Directory.Exists(environment.UserThemes));
+            Assert.Throws<UnauthorizedAccessException>(() => Directory.GetFileSystemEntries(environment.UserThemes));
+            Assert.Null(Finish(flow.RunAsync()));
+            var message = Assert.Single(environment.Dialogs.Errors);
+            Assert.Contains(Strings.ThemeSharingAccessDenied, message);
+            Assert.Contains(environment.UserThemes, message);
+            Assert.Empty(environment.Dialogs.ImportNameRequests);
+        }
+        finally
+        {
+            deniedAcl.SetSecurityDescriptorSddlForm(originalAcl, AccessControlSections.Access);
+            folder.SetAccessControl(deniedAcl);
+        }
+
+        Assert.Equal(before, File.ReadAllBytes(layout));
+        Assert.Equal(original, Assert.Single(Directory.GetFileSystemEntries(environment.UserThemes)));
+        Assert.Equal(Path.Combine(environment.UserThemes, "neon"), Finish(flow.RunAsync()));
+        Assert.Single(environment.Dialogs.Errors);
+        Assert.Empty(environment.Dialogs.ImportNameRequests);
+        Assert.Equal(before, File.ReadAllBytes(layout));
+    });
+
+    [Theory]
+    [InlineData(ThemeSharingFailure.AccessDenied, false)]
+    [InlineData(ThemeSharingFailure.AccessDenied, true)]
+    [InlineData(ThemeSharingFailure.TemporarilyLocked, false)]
+    [InlineData(ThemeSharingFailure.TemporarilyLocked, true)]
+    public void Filesystem_failure_ends_attempt_without_blocking_name_and_allows_later_retry(
+        ThemeSharingFailure failure, bool replacement) => Sta.Run(() =>
+    {
+        var ui = Environment.CurrentManagedThreadId;
+        using var environment = new TestEnvironment();
+        var original = environment.AddTheme(replacement ? "neon" : "original");
+        var originalLayout = Path.Combine(original, "layout.yaml");
+        var originalBytes = File.ReadAllBytes(originalLayout);
+        var originalAsset = Path.Combine(original, "old-only.txt");
+        File.WriteAllText(originalAsset, "keep until replacement");
+        var assetBytes = File.ReadAllBytes(originalAsset);
+        File.WriteAllText(environment.ConfigFile, "theme: original\norientation: landscape\n");
+        var config = File.ReadAllBytes(environment.ConfigFile);
+        environment.Dialogs.ThemeImportFile = Zip(environment);
+        environment.Dialogs.ThemeImportNameHandler = (name, exists, check) =>
+        {
+            Assert.True(replacement);
+            Assert.True(exists);
+            Assert.Equal("neon", name);
+            Assert.Null(check(name));
+            return new(name, true);
+        };
+        var detail = Path.Combine(environment.UserThemes, "neon") + ": filesystem failure";
+        var expected = ThemeSharingMessages.Describe(new ThemeSharingException(failure, detail));
+        var flow = new ThemeImportFlow(environment.Environment);
+        var attempts = 0;
+        flow.Install = (prepared, root, name, replace) =>
+        {
+            Assert.NotEqual(ui, Environment.CurrentManagedThreadId);
+            Assert.Equal(environment.UserThemes, root);
+            Assert.Equal("neon", name);
+            Assert.Equal(replacement, replace);
+            return ++attempts == 1
+                ? throw new ThemeSharingException(failure, detail)
+                : prepared.Install(root, name, replace);
+        };
+
+        Assert.Null(Finish(flow.RunAsync()));
+        Assert.Equal(expected, Assert.Single(environment.Dialogs.Errors));
+        Assert.DoesNotContain(environment.Dialogs.Errors, message => message.Contains(Strings.ThemeImportNameBlocked));
+        Assert.Equal(replacement ? 1 : 0, environment.Dialogs.ImportNameRequests.Count);
+        Assert.Equal(originalBytes, File.ReadAllBytes(originalLayout));
+        Assert.Equal(assetBytes, File.ReadAllBytes(originalAsset));
+        Assert.Equal(config, File.ReadAllBytes(environment.ConfigFile));
+        Assert.Equal(original, Assert.Single(Directory.GetFileSystemEntries(environment.UserThemes)));
+        Assert.Equal(1, attempts);
+
+        var installed = Finish(flow.RunAsync());
+        Assert.Equal(expected, Assert.Single(environment.Dialogs.Errors));
+        Assert.Equal(Path.Combine(environment.UserThemes, "neon"), installed);
+        Assert.Equal(Layout, File.ReadAllText(Path.Combine(installed!, "layout.yaml")));
+        Assert.Equal(2, attempts);
+        Assert.Equal(replacement ? 2 : 0, environment.Dialogs.ImportNameRequests.Count);
+        Assert.Equal(config, File.ReadAllBytes(environment.ConfigFile));
+        if (replacement) Assert.False(File.Exists(originalAsset));
+        else
+        {
+            Assert.Equal(originalBytes, File.ReadAllBytes(originalLayout));
+            Assert.Equal(assetBytes, File.ReadAllBytes(originalAsset));
+        }
+        Assert.All(environment.Dialogs.ThemeDialogThreads, thread => Assert.Equal(ui, thread));
     });
 
     [Fact]

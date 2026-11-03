@@ -9,6 +9,9 @@ public sealed class ThemeImportFlow(EditorEnvironment environment)
 {
     bool _busy;
 
+    internal Func<ThemeImport, string, string, bool, string> Install { get; set; } =
+        (prepared, root, name, replace) => prepared.Install(root, name, replace);
+
     public async Task<string?> RunAsync()
     {
         if (_busy) return null;
@@ -60,7 +63,7 @@ public sealed class ThemeImportFlow(EditorEnvironment environment)
 
                 try
                 {
-                    var installed = await Task.Run(() => prepared.Install(environment.UserThemes, name, replace));
+                    var installed = await Task.Run(() => Install(prepared, environment.UserThemes, name, replace));
                     if (prepared.RetainedBackupPath is { } backup)
                         environment.Dialogs.ShowInfo(ThemeSharingMessages.RetainedBackup(backup));
                     return installed;
@@ -84,13 +87,15 @@ public sealed class ThemeImportFlow(EditorEnvironment environment)
         }
         catch (ThemeSharingException error)
         {
+            // AccessDenied and TemporarilyLocked deliberately end this attempt without blocking the name.
+            // Retrying means invoking import again after the permission or file-lock problem is resolved.
             environment.Dialogs.ShowError(ThemeSharingMessages.Describe(error));
             return null;
         }
         catch (Exception error)
         {
             environment.Dialogs.ShowError(ThemeSharingMessages.Describe(
-                new ThemeSharingException(ThemeSharingFailure.Io, error.Message, error)));
+                ThemeImport.FileFailure(error, environment.UserThemes)));
             return null;
         }
         finally

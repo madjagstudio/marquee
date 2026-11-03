@@ -17,6 +17,9 @@ public interface IEngineServices
     /// The hardware provider for a SensorSourceNames source, or null for "none".
     ISensorProvider? CreateHardwareProvider(string source, ILog log);
 
+    /// Records Windows GPU driver versions and returns changes since the previous startup.
+    IReadOnlyList<GpuDriverChange> CheckGpuDriverChanges(ILog log);
+
     /// One agent provider. Throwing is fine: AgentSources logs it and starts the others.
     ISensorProvider CreateAgentProvider(AgentSource source, ILog log);
 

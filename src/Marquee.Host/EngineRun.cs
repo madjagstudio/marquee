@@ -1,3 +1,4 @@
+using Marquee.Core.Config;
 using Marquee.Core.Devices;
 using Marquee.Core.Logging;
 using Marquee.Core.Rendering;
@@ -17,6 +18,14 @@ sealed class EngineRun : IDisposable
 
     readonly MarqueeEngine _engine;
     readonly ILog _log;
+    readonly TimeProvider _time;
+    readonly MissingSensorMonitor _missingSensors;
+    // Watcher loads, Apply, timer callbacks and teardown share this gate, never the engine's lock.
+    readonly object _missingGate = new();
+    IReadOnlyList<string> _requiredKeys = [];
+    EngineSettings _missingSettings;
+    ITimer? _missingTimer;
+    volatile bool _disposed;
     readonly Dictionary<AgentSource, ISensorProvider> _agents = [];
     volatile IDisplayDevice? _device;
     volatile RenderLoop? _loop;
@@ -39,13 +48,18 @@ sealed class EngineRun : IDisposable
     volatile RingSpec? _themeRing;
     readonly object _ringGate = new();
 
-    EngineRun(MarqueeEngine engine, EngineSettings settings, bool live, bool paused, ILog log)
+    EngineRun(MarqueeEngine engine, EngineSettings settings, bool live, bool paused, ILog log, TimeProvider time)
     {
         _engine = engine;
         Settings = settings;
         Live = live;
         Paused = paused;
         _log = log;
+        _time = time;
+        _missingSettings = settings;
+        // Evaluated only under _missingGate, using the applied settings at warning time. No engine lock is taken.
+        _missingSensors = new MissingSensorMonitor(log, time,
+            key => SensorKeySources.Context(key, _missingSettings, _engine.GpuDriverChanges));
     }
 
     /// The settings this run has applied.
@@ -70,12 +84,15 @@ sealed class EngineRun : IDisposable
     /// Only for a run that started. Read from any thread: ProviderRunner.Problems.
     public IReadOnlyList<string> ProviderProblems => _providers!.Problems;
 
+    public IReadOnlyList<string> MissingSensorProblems => _missingSensors.Problems;
+    public IReadOnlyList<string> MissingSensorKeys => _missingSensors.ProblemKeys;
+
     /// Starts everything, or returns null (with the reason logged, and everything it had made released) when there is
     /// no screen or the theme doesn't load. A paused run starts with the screen closed.
     public static EngineRun? Start(MarqueeEngine engine, EngineSettings settings, bool live, bool paused, ILog log,
-        IEngineServices services)
+        IEngineServices services, TimeProvider time)
     {
-        var run = new EngineRun(engine, settings, live, paused, log);
+        var run = new EngineRun(engine, settings, live, paused, log, time);
         try
         {
             if (run.TryStart(services)) return run;
@@ -117,6 +134,13 @@ sealed class EngineRun : IDisposable
 
         Settings = next;
         ApplyProviders(old, next, services);
+        lock (_missingGate)
+        {
+            // ReplaceTheme calls Loaded before Settings changes. Read the latest retained keys under the same
+            // gate as Loaded, so a watcher reload cannot restore sources from before this Apply.
+            _missingSettings = next;
+            ConfigureMissingSensors();
+        }
         if (next.HttpPort != old.HttpPort || next.MaxCustomKeys != old.MaxCustomKeys)
         {
             _http?.Dispose();
@@ -154,6 +178,18 @@ sealed class EngineRun : IDisposable
     /// the screen, then the servers and providers stop.
     public void Dispose()
     {
+        ITimer? timer;
+        lock (_missingGate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            timer = _missingTimer;
+            _missingTimer = null;
+            _missingSensors.Clear();
+        }
+        // Taking the gate drains an evaluation already inside it. Queued callbacks see _disposed and do nothing;
+        // dispose the timer outside the gate, so no timer implementation waits while holding its callback's lock.
+        timer?.Dispose();
         _watcher?.Dispose();
         _clockSettings?.Dispose();
         _ring?.Dispose(); // the ring is left dark
@@ -200,6 +236,11 @@ sealed class EngineRun : IDisposable
             _watcher.Start();
             if (!Paused) _loop.Start();
         }
+
+        EvaluateMissingSensors();
+        if (Live)
+            _missingTimer = _time.CreateTimer(_ => EvaluateMissingSensors(), null,
+                TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
 
         return true;
     }
@@ -338,8 +379,44 @@ sealed class EngineRun : IDisposable
         _showing = true;
         _themeRing = theme.Spec.Ring;
         ShowRing();
+        lock (_missingGate)
+        {
+            if (!_disposed)
+            {
+                _requiredKeys = ThemeKeys.Of(theme.Spec, visibleOnly: true, includeRing: false).ToArray();
+                ConfigureMissingSensors();
+            }
+        }
         _loop!.SetTheme(theme); // the loop owns (and disposes) it from here
         _engine.OnThemeLoaded(info);
+    }
+
+    // Called only under _missingGate. Retain keys and applied settings, never the disposable loaded theme.
+    void ConfigureMissingSensors()
+    {
+        var keys = new List<string>(_requiredKeys);
+        if (Live && _missingSettings.Sink is null && _missingSettings.Ring == RingMode.Theme
+            && _themeRing is { When.Count: > 0 } ring)
+            keys.AddRange(ring.Source?.Keys ?? []);
+        _missingSensors.Configure(keys.Distinct(StringComparer.Ordinal).Where(SensorKeySources.ExpectedWhenIdle).ToDictionary(
+            key => key, key => SensorKeySources.Describe(key, _missingSettings), StringComparer.Ordinal));
+    }
+
+    void EvaluateMissingSensors()
+    {
+        IReadOnlyList<string> warnings;
+        lock (_missingGate)
+        {
+            if (_disposed) return;
+            warnings = _missingSensors.EvaluateWarnings(_engine.Sensors.Snapshot());
+        }
+        foreach (var message in warnings)
+        {
+            // A write already in the logger may finish after disposal. Do not start the rest of its batch;
+            // waiting for arbitrary logger code here would make shutdown susceptible to deadlocks.
+            if (_disposed) return;
+            _log.Warn(message);
+        }
     }
 
     void Failed(ThemeException error)

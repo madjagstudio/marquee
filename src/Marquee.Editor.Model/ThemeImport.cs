@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
 using Marquee.Core.Files;
@@ -30,10 +31,12 @@ public sealed class ThemeImport : IDisposable
         SuggestedName = prepared.Report.Name;
         if (prepared.Folder is { } folder)
         {
-            var layout = File.ReadAllText(Path.Combine(folder, ThemeLoader.LayoutFileName));
-            var references = UnusedFiles.ReferencedFiles(folder, layout).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var layoutPath = Path.Combine(folder, ThemeLoader.LayoutFileName);
+            var layout = FileOperation(layoutPath, () => File.ReadAllText(layoutPath));
+            var references = FileOperation(folder,
+                () => UnusedFiles.ReferencedFiles(folder, layout).ToHashSet(StringComparer.OrdinalIgnoreCase));
             _files.Add(ThemeLoader.LayoutFileName);
-            foreach (var path in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            foreach (var path in FileOperation(folder, () => Directory.GetFiles(folder, "*", SearchOption.AllDirectories)))
             {
                 var file = ThemePaths.Relative(folder, path)!;
                 if (_files.Contains(file)) continue;
@@ -59,8 +62,11 @@ public sealed class ThemeImport : IDisposable
     public string SuggestedName { get; }
     public string? RetainedBackupPath { get; private set; }
 
-    // Only directory moves are injectable: tests fail publication/rollback without replacing the filesystem.
+    // Native identity queries, locks and moves are injectable without replacing the filesystem.
+    internal IdentityReader? QueryIdentity { get; set; }
     internal Action<string, string> MoveDirectory { get; set; } = Directory.Move;
+    internal Func<string, IDisposable?> AcquireRootLock { get; set; } = ThemeImportRecovery.TryLockRoot;
+    internal Func<string, IDisposable?> AcquireThemeLock { get; set; } = path => ThemeLock.TryTakeForImport(path);
 
     public static ThemeSharingFailure? NameProblem(string name)
     {
@@ -85,41 +91,41 @@ public sealed class ThemeImport : IDisposable
         IDisposable? rootLease = null;
         SafeFileHandle? rootHandle = null;
         SafeFileHandle? workHandle = null;
+        var context = $"{userThemes} (theme: {name})";
         try
         {
             var root = ThemeIdentity.FullPath(userThemes);
             var destination = Destination(root, name);
+            context = destination;
             CheckLinks(root);
             rootHandle = EnsureRoot(root);
-            rootLease = ThemeImportRecovery.TryLockRoot(root)
-                ?? throw new ThemeSharingException(ThemeSharingFailure.ImportRunning, root);
+            rootLease = TakeRootLock(root);
             var existing = FindTarget(root, name.Trim());
             if (existing is not null) destination = existing;
             CheckLinks(destination);
-            using var themeLock = ThemeLock.TryTake(destination)
-                ?? throw new ThemeSharingException(ThemeSharingFailure.InUse, destination);
+            using var themeLock = TakeThemeLock(destination);
             FileIdentity? original = null;
             if (existing is not null)
             {
-                if (!replace || !File.GetAttributes(existing).HasFlag(FileAttributes.Directory))
+                if (!replace || !FileOperation(existing, () => File.GetAttributes(existing)).HasFlag(FileAttributes.Directory))
                     throw new ThemeSharingException(ThemeSharingFailure.AlreadyExists, existing);
                 CheckTree(existing);
                 original = Identity(existing);
             }
 
-            // The catalog hides these work folders; a flushed destination lets recovery restore an interrupted swap
-            // the next time Marquee looks up or lists themes.
+            // The catalog hides these work folders; a flushed destination lets recovery restore an interrupted swap.
             var workPath = Path.Combine(root, ThemeImportRecovery.WorkPrefix + Guid.NewGuid().ToString("N"));
             CheckLinks(workPath);
             if (!CreateDirectory(workPath, IntPtr.Zero)) throw Io(workPath);
             work = workPath;
             workHandle = Hold(work);
-            using (var metadata = new FileStream(Path.Combine(work, ThemeImportRecovery.DestinationFile),
-                FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            var metadataPath = Path.Combine(work, ThemeImportRecovery.DestinationFile);
+            FileOperation(metadataPath, () =>
             {
+                using var metadata = new FileStream(metadataPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
                 metadata.Write(Encoding.UTF8.GetBytes(Path.GetFileName(destination)));
                 metadata.Flush(flushToDisk: true);
-            }
+            });
             staging = Path.Combine(work, "staged");
             if (!CreateDirectory(staging, IntPtr.Zero)) throw Io(staging);
             stagingIdentity = Identity(staging);
@@ -140,26 +146,27 @@ public sealed class ThemeImport : IDisposable
 
             if (original is null)
             {
-                try { MoveDirectory(staging, destination); }
-                catch (IOException ex) when (FindTarget(root, name.Trim()) is not null)
+                // Inspect the raw move error before classification. A newly appeared destination must not
+                // turn an unrelated permission or sharing failure into a name collision.
+                FileOperation($"{staging} -> {destination}", () =>
                 {
-                    throw new ThemeSharingException(ThemeSharingFailure.AlreadyExists, destination, ex);
-                }
+                    try { MoveDirectory(staging, destination); }
+                    catch (IOException ex) when ((ex.HResult & 0xFFFF) is 80 or 183
+                        && FindTarget(root, name.Trim()) is not null)
+                    {
+                        throw new ThemeSharingException(ThemeSharingFailure.AlreadyExists, destination, ex);
+                    }
+                });
             }
             else
             {
                 var backup = Path.Combine(work, "backup");
                 CheckLinks(backup);
-                try { MoveDirectory(destination, backup); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-                    && (ex.HResult & 0xFFFF) is 5 or 32 or 33)
-                {
-                    throw new ThemeSharingException(ThemeSharingFailure.InUse, destination, ex);
-                }
+                Move(destination, backup);
                 try
                 {
                     CheckTree(staging, stagingIdentity);
-                    MoveDirectory(staging, destination);
+                    Move(staging, destination);
                 }
                 catch (Exception publication) when (publication is IOException or UnauthorizedAccessException or ThemeSharingException)
                 {
@@ -169,7 +176,7 @@ public sealed class ThemeImport : IDisposable
                         CheckTree(backup);
                         if (!Identity(backup).Equals(original.Value))
                             throw new ThemeSharingException(ThemeSharingFailure.UnsafePath, backup);
-                        MoveDirectory(backup, destination);
+                        Move(backup, destination);
                     }
                     catch (Exception rollback) when (rollback is IOException or UnauthorizedAccessException or ThemeSharingException)
                     {
@@ -186,12 +193,11 @@ public sealed class ThemeImport : IDisposable
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            throw new ThemeSharingException(ThemeSharingFailure.UnsafePath, ex.Message, ex);
+            throw new ThemeSharingException(ThemeSharingFailure.UnsafePath, $"{context}: {ex.Message}", ex);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new ThemeSharingException((ex.HResult & 0xFFFF) is 32 or 33
-                ? ThemeSharingFailure.InUse : ThemeSharingFailure.Io, ex.Message, ex);
+            throw FileFailure(ex, context);
         }
         finally
         {
@@ -216,6 +222,66 @@ public sealed class ThemeImport : IDisposable
         }
     }
 
+    IDisposable TakeRootLock(string root)
+    {
+        try
+        {
+            return AcquireRootLock(root)
+                ?? throw new ThemeSharingException(ThemeSharingFailure.ImportRunning, root);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new ThemeSharingException(ThemeSharingFailure.AccessDenied, $"{root}: {ex.Message}", ex);
+        }
+    }
+
+    void Move(string source, string destination) =>
+        FileOperation($"{source} -> {destination}", () => MoveDirectory(source, destination));
+
+    internal static ThemeSharingFailure FailureForWin32Error(int code) => code switch
+    {
+        5 => ThemeSharingFailure.AccessDenied,
+        32 or 33 => ThemeSharingFailure.TemporarilyLocked,
+        _ => ThemeSharingFailure.Io,
+    };
+
+    /// Classifies filesystem failures from preparation, installation and the editor's import flow alike.
+    public static ThemeSharingException FileFailure(Exception error, string path)
+    {
+        var failure = error is UnauthorizedAccessException
+            ? ThemeSharingFailure.AccessDenied
+            : FailureForWin32Error(error.HResult & 0xFFFF);
+        return new ThemeSharingException(failure, $"{path}: {error.Message}", error);
+    }
+
+    static T FileOperation<T>(string path, Func<T> operation)
+    {
+        try { return operation(); }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw new ThemeSharingException(ThemeSharingFailure.UnsafePath, $"{path}: {ex.Message}", ex);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw FileFailure(ex, path);
+        }
+    }
+
+    static void FileOperation(string path, Action operation) => FileOperation(path, () => { operation(); return true; });
+
+    IDisposable TakeThemeLock(string destination)
+    {
+        try
+        {
+            return AcquireThemeLock(destination)
+                ?? throw new ThemeSharingException(ThemeSharingFailure.InUse, destination);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new ThemeSharingException(ThemeSharingFailure.AccessDenied, $"{destination}: {ex.Message}", ex);
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -232,24 +298,24 @@ public sealed class ThemeImport : IDisposable
         return destination;
     }
 
-    static string? FindTarget(string root, string name) => Directory.EnumerateFileSystemEntries(root)
-        .FirstOrDefault(path => Path.GetFileName(path).Equals(name, StringComparison.OrdinalIgnoreCase));
+    static string? FindTarget(string root, string name) => FileOperation(root, () => Directory.EnumerateFileSystemEntries(root)
+        .FirstOrDefault(path => Path.GetFileName(path).Equals(name, StringComparison.OrdinalIgnoreCase)));
 
     static void CheckLinks(string path)
     {
-        if (ReparseTags.Windows.FirstLink(path) is { } link)
+        if (FileOperation(path, () => ReparseTags.Windows.FirstLink(path)) is { } link)
             throw new ThemeSharingException(ThemeSharingFailure.UnsafePath, link);
     }
 
-    static void CheckTree(string path, FileIdentity? expected = null)
+    void CheckTree(string path, FileIdentity? expected = null)
     {
         using var held = Hold(path);
         if (expected is { } identity && !Identity(path).Equals(identity))
             throw new ThemeSharingException(ThemeSharingFailure.UnsafePath, path);
-        foreach (var entry in Directory.EnumerateFileSystemEntries(path))
+        foreach (var entry in FileOperation(path, () => Directory.GetFileSystemEntries(path)))
         {
             CheckLinks(entry);
-            if (File.GetAttributes(entry).HasFlag(FileAttributes.Directory)) CheckTree(entry);
+            if (FileOperation(entry, () => File.GetAttributes(entry)).HasFlag(FileAttributes.Directory)) CheckTree(entry);
         }
     }
 
@@ -278,18 +344,36 @@ public sealed class ThemeImport : IDisposable
             CheckLinks(entry);
             var target = Path.Combine(staging, file);
             CheckLinks(target);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            var targetFolder = Path.GetDirectoryName(target)!;
+            FileOperation(targetFolder, () => Directory.CreateDirectory(targetFolder));
             using var targetParent = Hold(Path.GetDirectoryName(target)!);
             using var handle = CreateFile(entry, 0x80000000 /* GENERIC_READ */, FILE_SHARE_READ,
                 IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero);
-            CheckHandle(handle, entry);
-            using var input = new FileStream(handle, FileAccess.Read);
-            using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            total += ThemeExport.CopyBounded(input, output, Math.Min(limits.MaxFileBytes, limits.MaxTotalBytes - total), entry);
+            EditorNative.CheckHandle(handle, entry, Io);
+            FileOperation(entry, () =>
+            {
+                using var input = new FileStream(handle, FileAccess.Read);
+                FileOperation(target, () =>
+                {
+                    using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    // Attribute read and write failures separately while counting the bytes actually read.
+                    var maxBytes = Math.Min(limits.MaxFileBytes, limits.MaxTotalBytes - total);
+                    var buffer = new byte[81920];
+                    long copied = 0;
+                    int read;
+                    while ((read = FileOperation(entry, () => input.Read(buffer))) > 0)
+                    {
+                        if (read > maxBytes - copied) throw new FileTooLargeException(entry, maxBytes);
+                        FileOperation(target, () => output.Write(buffer, 0, read));
+                        copied += read;
+                    }
+                    total += copied;
+                });
+            });
         }
     }
 
-    static bool TryDeleteOwned(string path, string work, FileIdentity expected)
+    bool TryDeleteOwned(string path, string work, FileIdentity expected)
     {
         try
         {
@@ -307,7 +391,7 @@ public sealed class ThemeImport : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ThemeSharingException) { return false; }
     }
 
-    static void DeleteContents(string path)
+    void DeleteContents(string path)
     {
         foreach (var entry in Directory.EnumerateFileSystemEntries(path))
         {
@@ -321,52 +405,35 @@ public sealed class ThemeImport : IDisposable
         }
     }
 
-    static SafeFileHandle EnsureRoot(string path)
+    SafeFileHandle EnsureRoot(string path) => FileOperation(path, () =>
     {
         CheckLinks(path);
         if (Directory.Exists(path)) return Hold(path);
         var parent = Path.GetDirectoryName(path) ?? throw new DirectoryNotFoundException(path);
         using var held = EnsureRoot(parent);
-        AtomicFile.MakeFolder(path);
+        if (!CreateDirectory(path, IntPtr.Zero))
+        {
+            var error = Io(path);
+            if (error.InnerException is not Win32Exception { NativeErrorCode: ERROR_ALREADY_EXISTS }
+                || !Directory.Exists(path)) throw error;
+        }
         return Hold(path);
-    }
+    });
 
-    static SafeFileHandle Hold(string path)
+    SafeFileHandle Hold(string path) =>
+        EditorNative.Hold(path, CheckLinks, Io, QueryIdentity);
+
+    static ThemeSharingException Io(string path) => Io(path, Marshal.GetLastPInvokeError());
+
+    static ThemeSharingException Io(string path, int code)
     {
-        CheckLinks(path);
-        var handle = CreateFile(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero,
-            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero);
-        try { CheckHandle(handle, path); CheckLinks(path); return handle; }
-        catch { handle.Dispose(); throw; }
+        var cause = new Win32Exception(code);
+        return new ThemeSharingException(FailureForWin32Error(code), $"{path}: {cause.Message}", cause);
     }
 
-    static void CheckHandle(SafeFileHandle handle, string path)
-    {
-        if (handle.IsInvalid || !GetFileInformationByHandleEx(handle, FileAttributeTagInfo, out var info,
-                Marshal.SizeOf<FILE_ATTRIBUTE_TAG_INFO>())) throw Io(path);
-        if (((FileAttributes)info.FileAttributes).HasFlag(FileAttributes.ReparsePoint) && !ReparseTags.IsCloud(info.ReparseTag))
-            throw new ThemeSharingException(ThemeSharingFailure.UnsafePath, path);
-    }
-
-    static ThemeSharingException Io(string path) => new(ThemeSharingFailure.Io,
-        $"{path}: {Marshal.GetPInvokeErrorMessage(Marshal.GetLastPInvokeError())}");
-
-    static FileIdentity Identity(string path)
+    FileIdentity Identity(string path)
     {
         using var held = Hold(path);
-        if (!ReadIdentity(held, 18 /* FileIdInfo */, out var identity, Marshal.SizeOf<FileIdentity>())) throw Io(path);
-        return identity;
+        return EditorNative.Identity(held, path, Io, QueryIdentity);
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    readonly struct FileIdentity
-    {
-        readonly ulong _volume;
-        readonly ulong _low;
-        readonly ulong _high;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "GetFileInformationByHandleEx")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    static extern bool ReadIdentity(SafeFileHandle file, int infoClass, out FileIdentity info, int size);
 }

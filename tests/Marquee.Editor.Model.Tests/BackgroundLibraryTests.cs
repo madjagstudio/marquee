@@ -26,7 +26,15 @@ public class BackgroundLibraryTests
         Assert.True(session.Document.TryGetScalar(layer.Child("uniforms").Child("heat"), out var heat));
         Assert.Equal("cpu.load / 100", heat);
         Assert.Equal(3, session.Document.GetNode(layer.Child("uniforms").Child("tint"))!.Count);
-        Assert.Empty(session.Theme!.Warnings);
+        // Shader cost depends on machine load; this test checks defaults and undo.
+        // Every warning must be the selected shader's cost warning.
+        Assert.All(session.Theme!.Warnings, warning =>
+        {
+            Assert.StartsWith($"Shader '{path}' would take about ", warning);
+            Assert.Contains(" ms to render a frame, over the ", warning);
+            Assert.EndsWith(" ms budget at " + session.Theme!.Spec.Canvas.Fps +
+                " fps (lower its scale or the fps, or simplify it); the layer is skipped.", warning);
+        });
         Assert.True(session.Undo());
         Assert.Equal(before, session.Document.Text);
         Assert.False(session.CanUndo);

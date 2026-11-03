@@ -172,6 +172,47 @@ public class SelectionFrameTests
 
     static SKPoint Round(SKPoint point) => new(MathF.Round(point.X, 3), MathF.Round(point.Y, 3));
 
+    [Theory]
+    [InlineData(0.05f, 1.5f, 0f)]
+    [InlineData(0.37f, 1f, 45f)]
+    [InlineData(1.2f, 1.5f, -37f)]
+    [InlineData(8f, 1f, 90f)]
+    public void Background_and_widget_frames_share_handles_and_hit_testing(float zoom, float dpi, float rotate)
+    {
+        using var folder = TempTheme.With(Small);
+        using var session = folder.Open();
+        var widget = Frame(CanvasGeometry.Of(session), "widgets[0]") with { Rotate = rotate };
+        var background = new BoxFrame(widget.Box, rotate, SKMatrix.Identity);
+        var scale = zoom * dpi;
+        Assert.Equal(widget.ToCanvas, background.ToCanvas);
+        Assert.Equal(widget.Handles(scale), background.Handles(scale));
+        foreach (var handle in widget.Handles(scale))
+        {
+            Assert.Equal(handle.Handle, background.HitHandle(handle.At, scale));
+            foreach (var offset in new SKPoint[] { new(-5, -5), new(5, 5), new(7, 7) })
+                Assert.Equal(widget.HitHandle(handle.At + offset, scale), background.HitHandle(handle.At + offset, scale));
+        }
+        Assert.Null(background.HitHandle(new SKPoint(widget.Box.MidX * scale, widget.Box.MidY * scale), scale));
+        var handles = background.Handles(scale);
+        Assert.Equal(24, SKPoint.Distance(handles.Single(h => h.Handle == SelectionHandle.Top).At,
+            handles.Single(h => h.Handle == SelectionHandle.Rotate).At), 3);
+    }
+
+    [Fact]
+    public void Shared_frames_preserve_handle_reach_and_tie_breaks()
+    {
+        var frame = new BoxFrame(SKRect.Create(100, 100, 12, 12), 0, SKMatrix.Identity);
+        Assert.Equal(SelectionHandle.TopLeft, frame.HitHandle(new SKPoint(103, 97), 1));
+        Assert.Equal(SelectionHandle.Top, frame.HitHandle(new SKPoint(107, 97), 1));
+        Assert.Equal(SelectionHandle.TopLeft, frame.HitHandle(new SKPoint(94, 94), 1));
+        Assert.Null(frame.HitHandle(new SKPoint(93.9f, 94), 1));
+        Assert.Null(frame.HitHandle(new SKPoint(106, 106), 1));
+        Assert.Equal(8, (frame with { CanRotate = false }).Handles(1).Count);
+        // At coincident corners and edges, a corner wins.
+        var compressed = new BoxFrame(SKRect.Create(0, 0, 0, 0), 0, SKMatrix.Identity);
+        Assert.Equal(SelectionHandle.TopLeft, compressed.HitHandle(SKPoint.Empty, 1));
+    }
+
     static SKRect Round(SKRect rect) =>
         new(MathF.Round(rect.Left, 3), MathF.Round(rect.Top, 3), MathF.Round(rect.Right, 3), MathF.Round(rect.Bottom, 3));
 }

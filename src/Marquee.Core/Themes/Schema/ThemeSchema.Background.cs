@@ -19,9 +19,25 @@ public static partial class ThemeSchema
 
     static SchemaUnion BackgroundUnion() => new("layer", "Background layers",
         "Each entry of `background:` is one layer, chosen by which of `fill`, `image`, `shader` or `video` it has. Layers "
-        + "cover the whole canvas and are drawn in order, the first at the bottom.",
+        + "are drawn in order, the first at the bottom. Each layer has an optional box, defaulting to the whole canvas. "
+        + "Images and videos fit within the unrotated box; its content and box rotate together. Geometry also applies to fills and shaders.",
         new SchemaBlock("layer.common", "layer", "Every layer", "Every layer takes these.",
         [
+            new("at", SchemaKind.Point,
+                "The unrotated top-left in theme pixels, relative to the canvas. Negative and fractional positions are supported.")
+            {
+                Default = "[0, 0]", Unit = SchemaUnit.Px,
+            },
+            new("size", SchemaKind.Size,
+                "The layer box's width and height. Omit for the current canvas's full width and height, even when `at` is supplied; "
+                + "the default follows canvas orientation changes. Independent of `at`.")
+            {
+                Min = 1, Max = BackgroundLayer.MaxDimension, Unit = SchemaUnit.Px,
+            },
+            new("rotate", SchemaKind.Number, "Turns the layer clockwise about the resolved box's centre.")
+            {
+                Default = "0", Min = -WidgetParser.MaxRotate, Max = WidgetParser.MaxRotate, Unit = SchemaUnit.Degrees,
+            },
             new("opacity", SchemaKind.Number, "How solid the layer is: 0 hides it, 1 is fully solid.")
             {
                 Default = "1", Min = 0, Max = 1, Unit = SchemaUnit.Fraction,
@@ -48,7 +64,7 @@ public static partial class ThemeSchema
                 Fit("cover"),
             ]),
             new("layer.shader", "shader", "Shader layer",
-                "An SkSL shader that paints the canvas each frame. Marquee sets its `time`, `day` and `resolution` uniforms.",
+                "An SkSL shader that paints the layer box each frame. Marquee sets its `time`, `day` and `resolution` uniforms.",
             [
                 new("shader", SchemaKind.ThemeFile, "The shader file (.sksl), relative to the theme folder.") { Required = true },
                 new("uniforms", SchemaKind.Uniforms,
@@ -58,7 +74,7 @@ public static partial class ThemeSchema
                     MaxItems = BackgroundParser.MaxUniforms,
                 },
                 new("scale", SchemaKind.Number,
-                    "Renders the shader at this fraction of the canvas size and stretches it up, which costs far less.")
+                    "Renders the shader at this fraction of the layer box size and stretches it up, which costs far less.")
                 {
                     Default = "1", Min = 0.1, Max = 1, Unit = SchemaUnit.Fraction,
                 },

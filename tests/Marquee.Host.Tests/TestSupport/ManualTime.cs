@@ -19,6 +19,14 @@ sealed class ManualTime(DateTimeOffset start) : TimeProvider
 
     public override long GetTimestamp() => GetUtcNow().UtcTicks;
 
+    /// Captures callbacks already queued by a timer, which may arrive even after that timer is disposed.
+    public Action CaptureCallbacks()
+    {
+        ManualTimer[] timers;
+        lock (_gate) timers = _timers.ToArray();
+        return () => { foreach (var timer in timers) timer.InvokeCallback(); };
+    }
+
     /// The timers that have yet to fire.
     public int PendingTimers
     {
@@ -72,8 +80,10 @@ sealed class ManualTime(DateTimeOffset start) : TimeProvider
         {
             lock (time._gate)
                 Due = _period == Timeout.InfiniteTimeSpan || _period == TimeSpan.Zero ? null : Due + _period;
-            callback(state);
+            InvokeCallback();
         }
+
+        public void InvokeCallback() => callback(state);
 
         public void Dispose()
         {

@@ -31,6 +31,8 @@ public static class LayoutParser
 
     static ThemeSpec Parse(string yaml, ParseErrors errors)
     {
+        // Documents preserve their BOM for byte-exact editing; YamlDotNet would treat it as part of the first key.
+        if (yaml.StartsWith('\uFEFF')) yaml = yaml[1..];
         var empty = new ThemeSpec(FallbackCanvas, [], []);
         var fields = errors.Recover(() =>
         {

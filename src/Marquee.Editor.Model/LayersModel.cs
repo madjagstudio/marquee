@@ -29,7 +29,7 @@ public sealed record LayerNode(
 
 /// The layers panel's tree, from front to back as image editors list layers: the top row draws on top, so it is the
 /// YAML's last widget. Groups hold their children, also front to back. The background layers come in a section of
-/// their own, front to back too (the last layer is drawn last); E1 only hides and locks them (SetLayerFlag). Built from
+/// their own, front to back too (the last layer is drawn last). Built from
 /// the session after each change (Of); the panel's edits are commands: RenameLayer, SetLayerFlag, MoveLayer (Drop
 /// works one out), GroupWidgets, UngroupWidgets, PasteWidgets, DuplicateWidgets and DeleteWidgets.
 public sealed class LayersModel
@@ -54,8 +54,8 @@ public sealed class LayersModel
     public LayerNode? Find(YamlPath path) => _byPath.GetValueOrDefault(path);
 
     /// The move that drops the widget at `item` `place` the row at `target`; null when the drop goes nowhere: onto a
-    /// background layer (whose order E1 doesn't change), into a widget that isn't a group, into the widget itself or a
-    /// group inside it, or where it already is.
+    /// background layer (reordered with MoveLayer's background overload), into a widget that isn't a group, into the
+    /// widget itself or a group inside it, or where it already is.
     public MoveLayer? Drop(YamlPath item, YamlPath target, DropPlace place)
     {
         if (Find(item) is not { Kind: not LayerKind.Background } || Find(target) is not { Kind: not LayerKind.Background } row)

@@ -34,6 +34,7 @@ sealed class TrayRuntime : ITrayEngine
     readonly IEngineServices _services;
     readonly string _screenMarker;
     readonly TimeSpan _retryEvery;
+    readonly TimeProvider _time;
     readonly object _gate = new();
     volatile MarqueeEngine? _engine;
     volatile string? _configError; // config.yaml's own error, until it reads cleanly
@@ -50,13 +51,15 @@ sealed class TrayRuntime : ITrayEngine
     volatile bool _namesNoTheme; // config.yaml as last read names no theme; the tray reads it on an engine thread
 
     /// `screenMarker` is TrayNames.Screen, or a test's own name.
-    public TrayRuntime(TrayPaths paths, ILog log, IEngineServices services, string screenMarker, TimeSpan? retryEvery = null)
+    public TrayRuntime(TrayPaths paths, ILog log, IEngineServices services, string screenMarker, TimeSpan? retryEvery = null,
+        TimeProvider? time = null)
     {
         _paths = paths;
         _log = log;
         _services = services;
         _screenMarker = screenMarker;
         _retryEvery = retryEvery ?? DefaultRetryEvery;
+        _time = time ?? TimeProvider.System;
     }
 
     public event Action<LoadedThemeInfo>? ThemeLoaded;
@@ -98,6 +101,10 @@ sealed class TrayRuntime : ITrayEngine
 
     public bool LConnectInstalled => _lconnectInstalled;
 
+    public IReadOnlyList<string> MissingSensorProblems => _engine?.MissingSensorProblems ?? [];
+
+    public IReadOnlyList<string> MissingSensorKeys => _engine?.MissingSensorKeys ?? [];
+
     public IReadOnlyList<string> Problems
     {
         get
@@ -106,7 +113,7 @@ sealed class TrayRuntime : ITrayEngine
             string?[] problems = [_configError, _settingsError, _themeError is { } theme ? Strings.ThemeProblem(theme) : null, fps];
             // Then each provider that is failing (LibreHardwareMonitor or PresentMon missing, `claude` not found), which
             // otherwise only the log would say.
-            return [.. problems.OfType<string>(), .. _engine?.ProviderProblems ?? []];
+            return [.. problems.OfType<string>(), .. _engine?.ProviderProblems ?? [], .. MissingSensorProblems];
         }
     }
 
@@ -268,7 +275,7 @@ sealed class TrayRuntime : ITrayEngine
 
     MarqueeEngine NewEngine(EngineSettings settings)
     {
-        var engine = new MarqueeEngine(settings, _log, _services);
+        var engine = new MarqueeEngine(settings, _log, _services, _time);
         engine.ThemeLoaded += theme =>
         {
             _themeError = null;

@@ -8,8 +8,9 @@ namespace Marquee.Core.Themes.Parsing;
 static class GraphParser
 {
     // The keys a graph and its nested blocks accept. ThemeSchema describes each, and its drift test reads these lists.
-    internal static readonly string[] Keys = ["min", "max", "points", "kind", "grid", "series"];
+    internal static readonly string[] Keys = ["min", "max", "points", "kind", "grid", "series", "scale", "format"];
     internal static readonly string[] GridKeys = ["lines", "color", "width"];
+    internal static readonly string[] ScaleKeys = ["enabled", "labels", "gridlines", "color", "label_style"];
     internal static readonly string[] SeriesKeys = ["source", "style"];
 
     /// Most samples a graph spans. SensorStore keeps at least this much history for every key.
@@ -23,9 +24,13 @@ static class GraphParser
 
     public const int MaxGridLines = 20;
     public const int DefaultGridLines = 4;
+    public const int DefaultScaleGridlines = 3;
+    public const bool DefaultScaleEnabled = true;
+    public const bool DefaultScaleLabels = true;
 
     /// White at 15%: visible on a dark track without competing with the data.
     public static readonly SKColor DefaultGridColor = new(0xFF, 0xFF, 0xFF, 0x26);
+    public static readonly SKColor DefaultScaleColor = DefaultGridColor;
 
     public const float DefaultGridWidth = 1;
 
@@ -43,7 +48,9 @@ static class GraphParser
             ? Yaml.Choice(k, "kind", ("line", GraphKind.Line), ("area", GraphKind.Area), ("columns", GraphKind.Columns))
             : GraphKind.Line;
         var grid = f.Optional("grid") is { } g ? Grid(g) : null;
-        return new GraphWidget(series, min, max, points) { Kind = kind, Grid = grid };
+        var scale = f.Optional("scale") is { } s ? Scale(s, styles) : null;
+        var format = f.Optional("format") is { } fmt ? WidgetParser.Format(fmt) : null;
+        return new GraphWidget(series, min, max, points) { Kind = kind, Grid = grid, Scale = scale, Format = format };
     }
 
     /// Each series keeps its own history, which the sensor store holds per key, so a source must be one key. One that
@@ -67,5 +74,18 @@ static class GraphParser
             f.Optional("lines") is { } lines ? Yaml.Integer(lines, "grid.lines", 1, MaxGridLines) : DefaultGridLines,
             f.Optional("color") is { } color ? PaintParser.Color(color, "grid.color") : DefaultGridColor,
             f.Optional("width") is { } width ? Yaml.Float(width, "grid.width", 0) : DefaultGridWidth);
+    }
+
+    static GraphScale Scale(YamlNode node, StyleTable styles)
+    {
+        var f = Yaml.Map(node, "scale", ScaleKeys);
+        return new GraphScale(
+            f.Optional("enabled") is { } enabled ? Yaml.Bool(enabled, "scale.enabled") : DefaultScaleEnabled,
+            f.Optional("labels") is { } labels ? Yaml.Bool(labels, "scale.labels") : DefaultScaleLabels,
+            f.Optional("gridlines") is { } lines ? Yaml.Integer(lines, "scale.gridlines", 0, MaxGridLines) : DefaultScaleGridlines,
+            f.Optional("color") is { } color ? PaintParser.Color(color, "scale.color") : DefaultScaleColor,
+            f.Optional("label_style") is { } style
+                ? SpanParser.LetterStyle(style, styles, "scale.label_style", (list, _) => $"A scale's label_style can't set {list}: only letter-style keys are allowed")
+                : StyleSpec.Empty);
     }
 }

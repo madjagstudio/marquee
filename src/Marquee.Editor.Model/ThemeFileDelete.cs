@@ -26,8 +26,7 @@ internal static class ThemeFileDelete
         if (!Directory.Exists(folder)) return;
 
         // Listing access, and no FILE_SHARE_DELETE: while it is held the folder can't be renamed, moved or replaced.
-        using var held = CreateFile(folder, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
-            IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero);
+        using var held = EditorNative.OpenDirectoryHold(folder);
         if (held.IsInvalid) throw Failure($"Can't open {folder}", Marshal.GetLastPInvokeError());
         if (Link(held) is { } folderTag && !ReparseTags.IsCloud(folderTag)) throw ReparseTags.Refusal(full, folder, "delete");
 

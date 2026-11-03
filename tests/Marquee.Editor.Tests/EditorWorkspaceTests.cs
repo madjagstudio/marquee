@@ -138,6 +138,34 @@ public class EditorWorkspaceTests
     });
 
     [Fact]
+    public void Closing_one_temporary_theme_leaves_the_other_locked_and_listening() => Sta.Run(() =>
+    {
+        using var one = new TestEnvironment();
+        using var two = new TestEnvironment();
+        var firstFolder = one.AddTheme("mine");
+        var secondFolder = two.AddTheme("mine");
+        using var second = EditorWorkspace.Open(secondFolder, two.Environment, Ui);
+        Assert.NotNull(second);
+        var shown = 0;
+        second.ShowRequested += (_, _) => shown++;
+        using (var first = EditorWorkspace.Open(firstFolder, one.Environment, Ui))
+        {
+            Assert.NotNull(first);
+            Assert.Null(ThemeOpening.TryLock(firstFolder));
+            Assert.Null(ThemeOpening.TryLock(secondFolder));
+        }
+
+        using var released = ThemeOpening.TryLock(firstFolder);
+        Assert.NotNull(released);
+        Assert.Null(ThemeOpening.TryLock(secondFolder));
+        Assert.False(WindowSignal.Send(firstFolder, TimeSpan.Zero));
+        Assert.True(WindowSignal.Send(secondFolder, TimeSpan.Zero));
+        Assert.True(Sta.PumpUntil(() => shown == 1));
+        Assert.Equal(TestEnvironment.Layout, second.Session.Document.Text);
+        Assert.Empty(two.Dialogs.Errors);
+    });
+
+    [Fact]
     public void Without_a_window_to_bring_forward_the_signal_isnt_sent()
     {
         using var environment = new TestEnvironment();

@@ -1,3 +1,5 @@
+using Marquee.Core.Expressions;
+using Marquee.Core.Sensors;
 using Marquee.Core.Themes;
 using SkiaSharp;
 
@@ -25,10 +27,15 @@ static class GraphPainter
         for (var i = 0; i < samples.Length; i++)
             samples[i] = Recent(ctx.Sensors.History(graph.Series[i].Key), graph.Points, graph.Kind);
         var scale = Scale(graph, samples);
-        if (graph.Grid is null && scale is null) return;
+        var overlay = graph.Scale is { Enabled: true } enabled ? enabled : null;
+        var grid = overlay is null ? graph.Grid : new GraphGrid(overlay.Gridlines, overlay.Color, 1);
+        var labelRange = scale;
+        if (labelRange is null && graph.Min is { } lo && graph.Max is { } hi)
+            labelRange = (lo, hi);
+        if (grid is null && scale is null && (overlay is not { Labels: true } || labelRange is null)) return;
 
         BoxPainter.Clip(canvas, bounds, style);
-        if (graph.Grid is { } grid)
+        if (grid is not null)
             Grid(canvas, bounds, grid);
         if (scale is { } fit)
         {
@@ -45,6 +52,70 @@ static class GraphPainter
         }
 
         canvas.Restore();
+        if (overlay is { Labels: true } && labelRange is { } endpoints)
+            Labels(ctx, bounds, endpoints, overlay, graph.Format);
+    }
+
+    /// Labels share the plotted range but not its rounded clip. Fit the pair before drawing either, keeping ink
+    /// (including accents, descenders, decorations and outlines) four pixels inside the box without a plot gutter.
+    static void Labels(RenderContext ctx, SKRect bounds, (double Min, double Max) range, GraphScale scale, string? format)
+    {
+        var room = SKRect.Inflate(bounds, -4, -4);
+        if (room.Width <= 0 || room.Height <= 0) return;
+        var style = StyleSpec.Merge(new StyleSpec { Size = 12, Color = SKColors.White }, scale.LabelStyle);
+        var culture = ctx.Locale.Culture;
+        var top = TextCase.Apply(Formatting.Apply(format, SensorValue.Of(range.Max), ctx.Locale), style.Case, culture);
+        var bottom = TextCase.Apply(Formatting.Apply(format, SensorValue.Of(range.Min), ctx.Locale), style.Case, culture);
+        using var font = TextPainter.Font(ctx, style);
+        font.Size = Math.Max(6, font.Size);
+        var spacing = style.LetterSpacing ?? StyleDefaults.LetterSpacing;
+        while (true)
+        {
+            using var upper = new TextRun(top, font, spacing, culture);
+            using var lower = new TextRun(bottom, font, spacing, culture);
+            var a = LabelInk(upper, style, culture);
+            var b = LabelInk(lower, style, culture);
+            var width = Math.Max(a.Width, b.Width);
+            // Keep two rows between the pair, including antialiasing at fractional baselines.
+            var height = a.Height + b.Height + 2;
+            if (width <= room.Width && height <= room.Height)
+            {
+                var canvas = ctx.Canvas;
+                canvas.Save();
+                canvas.ClipRect(bounds);
+                using var ink = new TextInk(style, bounds, ctx.Time);
+                foreach (var layer in TextInk.Layers)
+                {
+                    ink.Draw(canvas, layer, upper, room.Left - a.Left, room.Top - a.Top);
+                    ink.Draw(canvas, layer, lower, room.Left - b.Left, room.Bottom - b.Bottom);
+                }
+                canvas.Restore();
+                return;
+            }
+            if (font.Size <= 6) return;
+            // Leave a little room for glyph hinting and fixed-width outlines/letter spacing when remeasuring.
+            font.Size = Math.Max(6, font.Size * Math.Min(0.9f, Math.Min(room.Width / width, room.Height / height)));
+        }
+    }
+
+    static SKRect LabelInk(TextRun run, StyleSpec style, System.Globalization.CultureInfo culture)
+    {
+        var ink = TextPainter.Ink(run.Font, run.Text, style.LetterSpacing ?? StyleDefaults.LetterSpacing, culture);
+        var metrics = run.Font.Metrics;
+        if (style.Underline == true)
+        {
+            var top = metrics.UnderlinePosition ?? run.Font.Size / 9;
+            var thickness = metrics.UnderlineThickness is { } t and > 0 ? t : run.Font.Size / 18;
+            ink.Union(new SKRect(0, top, run.Width, top + thickness));
+        }
+        if (style.Strike == true)
+        {
+            var bottom = metrics.StrikeoutPosition ?? -run.Font.Size * 6 / 21;
+            var thickness = metrics.StrikeoutThickness is { } t and > 0 ? t : run.Font.Size / 18;
+            ink.Union(new SKRect(0, bottom - thickness, run.Width, bottom));
+        }
+        var outline = TextInk.OutlineWidth(style);
+        return SKRect.Inflate(ink, outline, outline);
     }
 
     /// The last Count samples of one history, oldest first; Count is 0 when there are too few to draw.

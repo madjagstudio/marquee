@@ -9,8 +9,7 @@ using Marquee.Core.Themes.Schema;
 namespace Marquee.Editor.Model;
 
 /// One of a widget's `when` rules in plain words, for the properties panel's read-only list: "turns red above 85",
-/// "hides while stale". StyleName is the named style it layers on, when it names one. E1 never changes rules; E2 edits
-/// them.
+/// "hides while stale". StyleName is the named style it layers on, when it names one.
 public sealed record RuleSummary(int Index, YamlPath Path, string Text, string? StyleName);
 
 public static class RuleSummaries

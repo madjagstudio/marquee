@@ -30,12 +30,12 @@ static class ShaderCost
     public static (int Width, int Height) ProbeSize(int width, int height) =>
         (Math.Max(1, width / ProbeDivisor), Math.Max(1, height / ProbeDivisor));
 
-    /// Renders the test frame and scales its time up to the layer's full pixel count (the canvas times its scale).
+    /// Renders the test frame and scales its time up to the layer's full pixel count (the resolved box times its scale).
     /// The test frame samples the whole area, so a shader that is costly in one part is caught. `time` and `day` are 0
     /// and bound uniforms are 0, as a stale value is: no sensors are read while a theme loads.
     public static TimeSpan Estimate(SKRuntimeEffect effect, ShaderLayer layer, SKSizeI canvas)
     {
-        var (width, height) = ShaderPainter.RenderSize(layer, canvas);
+        var (width, height) = ShaderPainter.RenderSizeForCanvas(layer, canvas);
         var (probeWidth, probeHeight) = ProbeSize(width, height);
 
         using var surface = SKSurface.Create(new SKImageInfo(probeWidth, probeHeight))

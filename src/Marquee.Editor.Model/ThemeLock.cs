@@ -18,20 +18,31 @@ public sealed class ThemeLock : IDisposable
 
     /// Takes the theme folder for this editor, or null when another editor has it open already, so the shell can bring
     /// that one's window forward instead. A mutex this process may not open (an elevated editor's) counts as held.
-    public static ThemeLock? TryTake(string themeFolder)
+    public static ThemeLock? TryTake(string themeFolder) => TryTake(themeFolder, false, CreateMutex);
+
+    internal static ThemeLock? TryTakeForImport(string themeFolder) => TryTake(themeFolder, true, CreateMutex);
+
+    internal static ThemeLock? TryTake(string themeFolder, bool throwOnAccessDenied,
+        Func<string, (Mutex Handle, bool CreatedNew)> createMutex)
     {
         var name = ThemeIdentity.MutexName(themeFolder);
         try
         {
-            var mutex = new Mutex(initiallyOwned: false, name, out var createdNew);
+            var (mutex, createdNew) = createMutex(name);
             if (createdNew) return new ThemeLock(mutex, name);
             mutex.Dispose();
             return null;
         }
-        catch (UnauthorizedAccessException)
+        catch (UnauthorizedAccessException) when (!throwOnAccessDenied)
         {
             return null;
         }
+    }
+
+    static (Mutex Handle, bool CreatedNew) CreateMutex(string name)
+    {
+        var mutex = new Mutex(false, name, out var createdNew);
+        return (mutex, createdNew);
     }
 
     public void Dispose() => _mutex.Dispose();

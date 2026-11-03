@@ -14,10 +14,10 @@ static class VideoAssets
 
     const double BytesPerMB = 1024 * 1024;
 
-    /// A player for the layer's clip, fitted to the canvas, or null when the layer is skipped (see the other Load).
+    /// A player for the layer's clip, fitted to its resolved box, or null when the layer is skipped (see the other Load).
     public static VideoPlayer? Load(string folder, VideoLayer layer, List<ThemeWarning> warnings, SKSizeI canvas, VideoProbe probe,
         long maxBytes = MaxClipBytes, ThemeAssets? assets = null) =>
-        Load(folder, layer.Path, layer.Fit, SKRect.Create(canvas.Width, canvas.Height), warnings, probe, maxBytes, assets);
+        Load(folder, layer.Path, layer.Fit, layer.ResolveBounds(SKRect.Create(canvas.Width, canvas.Height)), warnings, probe, maxBytes, assets);
 
     /// A player for the clip at `path`, its frames fitted to `area` as `fit` says, or null when it is skipped: the clip
     /// is missing, too large, can't be decoded, or `probe` says it decodes slower than it plays. `maxBytes` is

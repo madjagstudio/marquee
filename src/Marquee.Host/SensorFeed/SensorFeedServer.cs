@@ -13,8 +13,8 @@ namespace Marquee.Host.SensorFeed;
 /// sends can reach Marquee. A connection gets one message (SensorFeedFormat) and is closed.
 ///
 /// Locked to the user's SID, as the status-line pipe is (UserPipe), so the user's editor reads an elevated tray's pipe.
-/// Each pipe has a single instance, made when the server starts and kept until it is disposed: one client at a time,
-/// and a client that comes while another is served waits for the instance to come free. Keeping it between
+/// Each pipe has a single instance, made when the server starts and reused whenever it can be reset: one client at a
+/// time, and a client that comes while another is served waits for the instance to come free. Keeping it between
 /// connections holds the name, so no other process can take it (another Marquee of this user, which then serves
 /// nothing rather than every other connection, or a process pretending to be Marquee), and a client can tell a pipe
 /// that is busy from one that doesn't exist (SensorFeedClient). At most 5 connections a second per pipe; past that the
@@ -117,16 +117,32 @@ public sealed class SensorFeedServer : IDisposable
             // The client stopped reading; disconnecting drops it.
             return false;
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
         {
-            // The client left mid-message.
+            // The client left before or during the message.
+            return false;
+        }
+    }
+
+    static bool TryDisconnect(NamedPipeServerStream pipe)
+    {
+        try
+        {
+            pipe.Disconnect();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            // If the client left before WaitForConnectionAsync, the wait can throw IOException
+            // without marking the stream connected. Disconnect can then refuse to reset it;
+            // another wait on that same instance would keep failing with a broken pipe.
             return false;
         }
     }
 
     /// One pipe: its instance, its rate, the problem it last reported, and its last message, which is sent again until
     /// it is `reuseFor` old.
-    sealed class FeedPipe(SensorFeedServer server, string name, Func<byte[]> message, TimeSpan reuseFor)
+    internal sealed class FeedPipe(SensorFeedServer server, string name, Func<byte[]> message, TimeSpan reuseFor)
     {
         readonly ConnectionRate _rate = new(server._time, server._limits.ConnectionsPerSecond, TimeSpan.FromSeconds(1));
         NamedPipeServerStream? _instance;
@@ -170,15 +186,13 @@ public sealed class SensorFeedServer : IDisposable
                         var connected = await Connected(_instance!, stop);
                         _rate.Record(); // a client that left before it was served counts too
                         if (connected && Build() is { } json && await server.Send(_instance!, json, stop)) _lastProblem = null;
-                        _instance!.Disconnect();
+                        if (!TryDisconnect(_instance!)) Replace();
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        // The instance failed: said once until a client is served again, then a new one is made.
+                        // An unexpected instance failure is reported until a client is served again.
                         Report(ex);
-                        _instance?.Dispose();
-                        _instance = null;
-                        await Task.Delay(server._limits.RetryDelay, server._time, stop);
+                        Replace();
                     }
                 }
             }
@@ -190,6 +204,17 @@ public sealed class SensorFeedServer : IDisposable
             {
                 _instance?.Dispose();
             }
+        }
+
+        void Replace()
+        {
+            // Keep maxInstances=1: a spare slot would let another server of this user add
+            // an instance. If disconnect cannot reset ours, release and recreate immediately,
+            // before any rate/retry wait, to keep the unavoidable name gap as short as possible.
+            // firstInstance still refuses an existing owner; only failed creation backs off.
+            _instance?.Dispose();
+            _instance = null;
+            TryCreate();
         }
 
         /// The message, or null when it can't be built, said once until a client is served again. The client is

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.AccessControl;
 using Marquee.Core.Devices;
 using Marquee.Host.Tests.TestSupport;
+using Marquee.Tests.TestSupport;
 
 namespace Marquee.Host.Tests;
 
@@ -101,25 +102,25 @@ public class TrayStopperTests
     [Fact]
     public void A_quit_event_is_set_through_its_sessions_name()
     {
-        var id = $"Marquee-Test-Tray-Quit-{Guid.NewGuid():N}";
-        using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\{id}");
+        var names = new TestKernelNames();
+        using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, names.Local("Quit"));
 
-        Assert.True(TrayStopper.AskToQuit($@"Session\{Process.GetCurrentProcess().SessionId}\{id}"));
+        Assert.True(TrayStopper.AskToQuit(names.InSession(Process.GetCurrentProcess().SessionId, "Quit")));
         Assert.True(quit.WaitOne(TimeSpan.Zero));
     }
 
     [Fact]
     public void There_is_nothing_to_set_with_no_event_or_one_this_process_may_not_set()
     {
-        var id = $"Marquee-Test-Tray-Quit-{Guid.NewGuid():N}";
-        Assert.False(TrayStopper.AskToQuit($@"Local\{id}"));
-        Assert.False(TrayStopper.AskToQuit($@"Session\4000000\{id}"));
+        var names = new TestKernelNames();
+        Assert.False(TrayStopper.AskToQuit(names.Local("Quit")));
+        Assert.False(TrayStopper.AskToQuit(names.InSession(4000000, "Quit")));
 
         var nobody = new EventWaitHandleSecurity();
         nobody.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        using var refused = EventWaitHandleAcl.Create(false, EventResetMode.AutoReset, $@"Local\{id}", out var created, nobody);
+        using var refused = EventWaitHandleAcl.Create(false, EventResetMode.AutoReset, names.Local("Quit"), out var created, nobody);
         Assert.True(created);
-        Assert.False(TrayStopper.AskToQuit($@"Local\{id}"));
+        Assert.False(TrayStopper.AskToQuit(names.Local("Quit")));
     }
 
     [Fact]

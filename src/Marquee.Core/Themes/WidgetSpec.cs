@@ -62,6 +62,8 @@ public sealed record GraphWidget(IReadOnlyList<GraphSeries> Series, double? Min,
 {
     public GraphKind Kind { get; init; }
     public GraphGrid? Grid { get; init; }
+    public GraphScale? Scale { get; init; }
+    public string? Format { get; init; }
 }
 
 /// Path is relative to the theme folder.

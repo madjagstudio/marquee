@@ -28,13 +28,16 @@ static class ShaderPainter
             return;
         }
 
-        if (width == (int)area.Width && height == (int)area.Height)
+        if (width == area.Width && height == area.Height)
         {
             paint.Shader = shader;
             ctx.Canvas.Save();
-            ctx.Canvas.Translate(area.Left, area.Top); // shader coordinates start at the area's corner
-            ctx.Canvas.DrawRect(0, 0, area.Width, area.Height, paint);
-            ctx.Canvas.Restore();
+            try
+            {
+                ctx.Canvas.Translate(area.Left, area.Top); // shader coordinates start at the area's corner
+                ctx.Canvas.DrawRect(0, 0, area.Width, area.Height, paint);
+            }
+            finally { ctx.Canvas.Restore(); }
             return;
         }
 
@@ -49,6 +52,10 @@ static class ShaderPainter
     /// The pixels the shader renders for an area: the area's size times the layer's scale.
     public static (int Width, int Height) RenderSize(ShaderLayer layer, SKSize area) =>
         (Math.Max(1, (int)MathF.Round(area.Width * layer.Scale)), Math.Max(1, (int)MathF.Round(area.Height * layer.Scale)));
+
+    /// Resolves geometry before scaling, without rounding fractional theme pixels along the way.
+    public static (int Width, int Height) RenderSizeForCanvas(ShaderLayer layer, SKSizeI canvas) =>
+        RenderSize(layer, layer.ResolveBounds(SKRect.Create(canvas.Width, canvas.Height)).Size);
 
     /// The shader with Marquee's uniforms and the layer's bindings set for one frame. Null sensors bind every value to
     /// 0, as a stale one is.

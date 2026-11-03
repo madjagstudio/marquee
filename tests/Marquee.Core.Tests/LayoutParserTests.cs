@@ -1,11 +1,41 @@
 using Marquee.Core.Devices;
 using Marquee.Core.Themes;
+using Marquee.Core.Themes.Parsing;
 using Marquee.Core.Tests.TestSupport;
 
 namespace Marquee.Core.Tests;
 
 public class LayoutParserTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Leading_bom_is_accepted_in_both_parse_modes(bool collecting)
+    {
+        const string yaml = "\uFEFFcanvas: { orientation: portrait, fps: 60 }";
+        var errors = new List<ThemeException>();
+        var spec = collecting ? LayoutParser.Parse(yaml, errors) : LayoutParser.Parse(yaml);
+
+        Assert.Empty(errors);
+        Assert.Equal(ThemeOrientation.Portrait, spec.Canvas.Orientation);
+        Assert.Equal(60, spec.Canvas.Fps);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Leading_bom_preserves_error_lines_in_both_parse_modes(bool collecting)
+    {
+        const string yaml = "\uFEFFcanvas:\n  orientation: landscape\n  fps: 120";
+        var errors = new List<ThemeException>();
+        if (collecting) LayoutParser.Parse(yaml, errors);
+        else errors.Add(Assert.Throws<ThemeException>(() => LayoutParser.Parse(yaml)));
+
+        var error = Assert.Single(errors);
+        Assert.Equal(3, error.Line);
+        Assert.Equal("canvas.fps must be between 1 and 60", error.Reason);
+    }
+
     [Fact]
     public void Canvas_declares_orientation_and_defaults_to_30_fps()
     {

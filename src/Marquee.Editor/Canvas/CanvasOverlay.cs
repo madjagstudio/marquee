@@ -12,7 +12,7 @@ public readonly record struct GuideLine(Point From, Point To);
 public sealed record CanvasWarning(int OutlineIndex, string Text);
 
 /// What the canvas view draws over the frame, in its own coordinates (CanvasTransform): never part of the frame.
-/// - Outlines: each selected widget's box as drawn, turned with it, as its four corners.
+/// - Outlines: each selected widget's box, or the selected background's box, turned with it, as its four corners.
 /// - Handles: the selection frame's resize and rotate handles, when the selection has a frame; RotateFrom is where the
 ///   rotate handle's stem starts (the top edge's middle).
 /// - Guides: the magenta snap lines while a drag snaps.

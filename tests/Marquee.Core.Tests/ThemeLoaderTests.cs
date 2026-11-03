@@ -162,6 +162,61 @@ public class ThemeLoaderTests
             theme.Warnings);
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void Scale_label_font_files_follow_the_existing_hidden_widget_policy(bool hidden, bool enabled)
+    {
+        using var folder = new TempTheme(Canvas + $$"""
+            widgets:
+              - type: graph
+                at: [0, 0]
+                size: [300, 120]
+                source: cpu.load
+                hidden: {{hidden.ToString().ToLowerInvariant()}}
+                scale: { enabled: {{enabled.ToString().ToLowerInvariant()}}, label_style: { font: fonts/Scale.ttf } }
+            """);
+        folder.AddFile("fonts/Scale.ttf", BundledFonts.ReadBytes("Inter-Bold.ttf"));
+
+        using var theme = folder.Load();
+        var typeface = theme.Assets.Typeface("fonts/Scale.ttf", 400, italic: false);
+        if (hidden)
+            Assert.Same(BundledFonts.Regular, typeface);
+        else
+        {
+            Assert.NotSame(BundledFonts.Regular, typeface);
+            Assert.Equal(BundledFonts.Bold.FontWeight, typeface.FontWeight);
+        }
+        Assert.Empty(theme.Warnings);
+    }
+
+    [Fact]
+    public void Missing_scale_label_font_falls_back_with_the_existing_warning()
+    {
+        using var folder = new TempTheme(Canvas + """
+            widgets:
+              - { type: graph, at: [0, 0], size: [300, 120], source: cpu.load, scale: { label_style: { font: fonts/Gone.ttf } } }
+            """);
+        using var theme = folder.Load();
+        Assert.Same(BundledFonts.Regular, theme.Assets.Typeface("fonts/Gone.ttf", 400, italic: false));
+        Assert.Equal(["Font file 'fonts/Gone.ttf' was not found or could not be read; using Inter instead."], theme.Warnings);
+    }
+
+    [Fact]
+    public void Validation_checks_hidden_scale_label_fonts_while_normal_loading_skips_them()
+    {
+        using var folder = new TempTheme(Canvas + """
+            widgets:
+              - { type: graph, at: [0, 0], size: [300, 120], source: cpu.load, hidden: true, scale: { enabled: false, label_style: { font: fonts/Gone.ttf } } }
+            """);
+        using var theme = folder.Load();
+        Assert.Empty(theme.Warnings);
+        Assert.Contains(Validations.Validate(folder.Folder).Issues,
+            issue => issue.Message == "Font file 'fonts/Gone.ttf' was not found or could not be read; using Inter instead.");
+    }
+
     [Fact]
     public void Installed_families_are_used_by_name()
     {

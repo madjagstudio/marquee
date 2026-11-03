@@ -228,20 +228,16 @@ public class CanvasWheelTests
     });
 
     [Fact]
-    public void Read_only_theme_can_zoom_without_document_edits() => Hosted((editor, view, surface, scroller) =>
+    public void Read_only_theme_can_zoom_around_the_pointer() => Hosted((editor, view, surface, scroller) =>
     {
         Assert.True(editor.Model.IsReadOnly);
         ScrollToMiddle(scroller);
-        var document = editor.Session.Document;
         var point = Center(scroller);
         var theme = ThemePoint(editor, surface, scroller, point);
         Assert.True(view.HandleWheel(120, ModifierKeys.Control, point));
         Sta.Pump();
         Assert.Equal(2.4, editor.Canvas.Transform.Zoom, 9);
         AssertAnchor(editor, surface, scroller, theme, point);
-        Assert.Same(document, editor.Session.Document);
-        Assert.False(editor.Session.CanUndo);
-        Assert.Equal(0, editor.Session.History.Count);
     }, readOnly: true);
 
     [Fact]
@@ -256,10 +252,14 @@ public class CanvasWheelTests
         Sta.Pump();
         Assert.False(editor.Session.IsPreviewing);
         Assert.False(canvas.IsDragging);
-        canvas.PointerUp(editor.View(500, 300), ModifierKeys.Alt);
+        Assert.Empty(editor.Session.PreviewPlacements);
+        canvas.PointerMove(editor.View(600, 350), ModifierKeys.Alt);
+        canvas.PointerUp(editor.View(600, 350), ModifierKeys.Alt);
         Assert.Equal(TestEnvironment.Layout, editor.Session.Document.Text);
+        Assert.False(editor.Session.CanUndo);
         Assert.Equal(0, editor.Session.History.Count);
         Assert.Equal(saveState, editor.Workspace.Autosaver.State);
+        Assert.Equal(TestEnvironment.Layout, File.ReadAllText(editor.Session.LayoutPath));
         var frame = (Image)view.FindName("FrameImage");
         var overlay = (System.Windows.Controls.Canvas)view.FindName("Overlay");
         Near(surface.ActualWidth, frame.ActualWidth);

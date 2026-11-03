@@ -1,3 +1,4 @@
+using Marquee.Core;
 using Marquee.Core.Devices;
 using Marquee.Core.Devices.LedRing;
 using Marquee.Core.Logging;
@@ -7,6 +8,7 @@ using Marquee.Host.SensorFeed;
 using Marquee.Providers.Agents.Claude;
 using Marquee.Providers.Custom;
 using Marquee.Providers.Fps;
+using Marquee.Providers.Hardware;
 
 namespace Marquee.Host;
 
@@ -28,6 +30,10 @@ public sealed class MachineServices : IEngineServices
     }
 
     public ISensorProvider? CreateHardwareProvider(string source, ILog log) => SensorSources.Create(source, log);
+
+    public IReadOnlyList<GpuDriverChange> CheckGpuDriverChanges(ILog log) => Array.AsReadOnly(
+        new GpuDriverHistory(Path.Combine(MarqueePaths.ProcessDataFolder, "gpu-driver-versions.json"),
+            GpuDriverVersions.Read, log).Check().ToArray());
 
     public ISensorProvider CreateAgentProvider(AgentSource source, ILog log) => AgentSources.Build(source, log);
 

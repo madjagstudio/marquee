@@ -4,6 +4,7 @@ using System.Security.Principal;
 using Marquee.App.Resources;
 using Marquee.App.Tests.TestSupport;
 using Marquee.Host;
+using Marquee.Tests.TestSupport;
 
 namespace Marquee.App.Tests;
 
@@ -17,8 +18,9 @@ public class QuitEventTests
 
     static string UniqueName(out string id)
     {
-        id = $"Marquee-Test-Tray-Quit-{Guid.NewGuid():N}";
-        return $@"Local\{id}";
+        var names = new TestKernelNames();
+        id = names.Id("Quit");
+        return names.Local("Quit");
     }
 
     static string UniqueName() => UniqueName(out _);
@@ -40,10 +42,10 @@ public class QuitEventTests
     public void Setting_the_event_quits_the_tray_once()
     {
         var name = UniqueName();
+        using var quitting = new SemaphoreSlim(0);
         using var quit = QuitEvent.Create(name, _log);
         Assert.NotNull(quit);
         var quits = 0;
-        using var quitting = new SemaphoreSlim(0);
         quit.OnSet(() =>
         {
             Interlocked.Increment(ref quits);
@@ -60,6 +62,31 @@ public class QuitEventTests
         Assert.True(TrayStopper.AskToQuit(name));
         Assert.False(quitting.Wait(TimeSpan.FromMilliseconds(300)));
         Assert.Equal(1, Volatile.Read(ref quits));
+        Assert.Empty(_log.Entries);
+    }
+
+    [Fact]
+    public void Independent_listeners_receive_only_their_own_quit_requests()
+    {
+        var firstName = UniqueName();
+        var secondName = UniqueName();
+        using var firstQuitting = new SemaphoreSlim(0);
+        using var secondQuitting = new SemaphoreSlim(0);
+        using var first = QuitEvent.Create(firstName, _log);
+        using var second = QuitEvent.Create(secondName, _log);
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        first.OnSet(() => firstQuitting.Release());
+        second.OnSet(() => secondQuitting.Release());
+        ActAsInstaller(firstName);
+        ActAsInstaller(secondName);
+
+        Assert.True(TrayStopper.AskToQuit(firstName));
+        Assert.True(firstQuitting.Wait(Wait.Timeout));
+        Assert.False(secondQuitting.Wait(TimeSpan.FromMilliseconds(300)));
+
+        Assert.True(TrayStopper.AskToQuit(secondName));
+        Assert.True(secondQuitting.Wait(Wait.Timeout));
         Assert.Empty(_log.Entries);
     }
 
@@ -143,9 +170,9 @@ public class QuitEventTests
     public void The_installer_quits_the_tray_through_the_trays_session()
     {
         var name = UniqueName(out var id);
+        using var exited = new ManualResetEventSlim();
         using var quit = QuitEvent.Create(name, _log);
         Assert.NotNull(quit);
-        using var exited = new ManualResetEventSlim();
         quit.OnSet(exited.Set);
         ActAsInstaller(name);
         using var tray = new InProcessTray($@"Session\{Process.GetCurrentProcess().SessionId}\{id}", exited);

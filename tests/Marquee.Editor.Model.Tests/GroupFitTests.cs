@@ -43,11 +43,14 @@ public class GroupFitTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Moving_below_the_group_fits_draws_and_undoes_together(bool drag)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Moving_below_the_group_fits_draws_and_undoes_together(bool drag, bool bom)
     {
-        using var folder = TempTheme.With(Layout);
+        var yaml = (bom ? "\uFEFF" : "") + Layout;
+        using var folder = TempTheme.With(yaml);
         using var session = folder.Open();
         if (drag)
         {
@@ -61,9 +64,10 @@ public class GroupFitTests
 
         Assert.Equal(160, session.Widget(Group)!.LocalBounds.Height);
         AssertGreen(session, 120, 240);
+        Assert.Equal(bom, session.Document.Text.StartsWith('\uFEFF'));
         Assert.Equal(1, session.History.Count);
         session.Undo();
-        Assert.Equal(Layout, session.Document.Text);
+        Assert.Equal(yaml, session.Document.Text);
     }
 
     [Theory]

@@ -18,7 +18,8 @@ public class ProcessStarterTests
     [Fact]
     public async Task Cancelling_the_wait_stops_the_waiting_not_the_process()
     {
-        using var process = new ProcessStarter().Start(Cmd, "/d /c exit 5");
+        // Keep cmd running when the cancelled wait begins; an already-exited process completes normally.
+        using var process = new ProcessStarter().Start(Cmd, "/d /c ping -n 3 127.0.0.1 >nul & exit /b 5");
         using var cancel = new CancellationTokenSource();
         cancel.Cancel();
 

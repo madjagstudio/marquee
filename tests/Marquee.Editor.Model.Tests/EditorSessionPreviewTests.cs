@@ -27,6 +27,37 @@ public class EditorSessionPreviewTests
     static readonly YamlPath Child = YamlPath.Parse("widgets[1].children[0]");
 
     [Fact]
+    public void Background_widget_and_property_interactions_are_mutually_exclusive()
+    {
+        using var folder = TempTheme.With(Layout);
+        using var session = folder.Open();
+        var layer = YamlPath.Parse("background[0]");
+        session.BeginBackgroundPreview(layer);
+        Assert.Throws<InvalidOperationException>(() => session.BeginPreview());
+        Assert.Throws<InvalidOperationException>(() => session.BeginBackgroundPreview(layer));
+        Assert.Throws<InvalidOperationException>(() => session.BeginInteraction());
+        Assert.Throws<InvalidOperationException>(() => session.PreviewMove(Square, new SKPoint(20, 20)));
+        Assert.Throws<InvalidOperationException>(() => session.Apply(new SetValue(layer.Child("rotate"), "30")));
+        Assert.Throws<InvalidOperationException>(() => session.Undo());
+        Assert.Throws<InvalidOperationException>(() => session.Redo());
+        session.CancelPreview();
+        session.BeginInteraction();
+        Assert.Throws<InvalidOperationException>(() => session.BeginBackgroundPreview(layer));
+        Assert.Throws<InvalidOperationException>(() => session.BeginPreview());
+        session.EndInteraction();
+        session.BeginPreview();
+        Assert.Throws<InvalidOperationException>(() => session.BeginBackgroundPreview(layer));
+        Assert.Throws<InvalidOperationException>(() => session.PreviewBackground(new(layer, SKRect.Create(10, 10), 0)));
+        session.PreviewMove(Square, new SKPoint(60, 10));
+        Frames.AssertNear(SKColors.Red, Frames.PixelAt(session, 80, 30));
+        Assert.Null(session.PreviewBackgroundPlacement);
+        session.CommitPreview();
+        Assert.Equal(1, session.History.Count);
+        Assert.Equal("Move", session.History.NextUndo!.Label);
+        Assert.Equal(Layout.Replace("at: [10, 10]", "at: [60, 10]"), session.Document.Text);
+    }
+
+    [Fact]
     public void A_drag_draws_the_widget_where_it_is_dragged_without_touching_the_yaml()
     {
         using var folder = TempTheme.With(Layout);

@@ -15,6 +15,57 @@ namespace Marquee.Core.Tests;
 /// more is disposed. VideoCacheThreadTests counts the players' threads.
 public class ThemeAssetCacheTests
 {
+    [Fact]
+    public void Shader_cost_cache_uses_box_pixels_reuses_moves_and_rejects_an_expensive_resize()
+    {
+        using var folder = new TempTheme(Canvas);
+        folder.AddFile("s.sksl", Encoding.UTF8.GetBytes(Cheap));
+        var measured = new List<(int Width, int Height)>();
+        TimeSpan Probe(SKRuntimeEffect effect, ShaderLayer layer, SKSizeI canvas)
+        {
+            Assert.Equal(new SKSizeI(1920, 480), canvas);
+            var size = ShaderPainter.RenderSizeForCanvas(layer, canvas);
+            measured.Add(size);
+            return TimeSpan.FromMilliseconds(size.Width > 150 ? 100 : 0);
+        }
+        using var cache = new ThemeAssetCache(Probe, TestProbes.Free);
+        var text = Canvas + "background:\n  - { shader: s.sksl, size: [200, 100], scale: 0.5 }\n";
+        using var first = ThemeLoader.Load(folder.Folder, text, cache);
+        using var moved = ThemeLoader.Load(folder.Folder, text.Replace("scale: 0.5", "scale: 0.5, at: [500, -40], rotate: 90"), cache);
+        Assert.Equal([(100, 50)], measured);
+        Assert.Same(first.Assets.Shader((ShaderLayer)first.Spec.Background[0]), moved.Assets.Shader((ShaderLayer)moved.Spec.Background[0]));
+        using var resized = ThemeLoader.Load(folder.Folder, text.Replace("[200, 100]", "[240, 80]"), cache);
+        Assert.Equal([(100, 50), (120, 40)], measured);
+        using var expensive = ThemeLoader.Load(folder.Folder, text.Replace("[200, 100]", "[400, 100]"), cache);
+        Assert.Contains("over the 33 ms budget", Assert.Single(expensive.Warnings));
+        Assert.Null(expensive.Assets.Shader((ShaderLayer)expensive.Spec.Background[0]));
+        Assert.Equal([(100, 50), (120, 40), (200, 50), (200, 50)], measured);
+        using var restored = ThemeLoader.Load(folder.Folder, text, cache);
+        Assert.Empty(restored.Warnings);
+        Assert.Equal(4, measured.Count);
+    }
+
+    [Fact]
+    public void Boxed_video_reloads_reuse_players_but_simultaneous_layers_have_their_own()
+    {
+        using var folder = new TempTheme(Canvas);
+        folder.AddFile("clip.gif", GifWriter.Write(16, 4, [SKColors.Red], GifFrame.Solid(SKRectI.Create(16, 4), 0, 10)));
+        using var cache = FreeCache();
+        var text = Canvas + "background:\n  - { video: clip.gif, size: [200, 100] }\n  - { video: clip.gif, at: [300, 0], size: [100, 50] }\n";
+        using var first = ThemeLoader.Load(folder.Folder, text, cache);
+        var firstPlayer = first.Assets.Video((VideoLayer)first.Spec.Background[0]);
+        var secondPlayer = first.Assets.Video((VideoLayer)first.Spec.Background[1]);
+        Assert.NotNull(firstPlayer);
+        Assert.NotNull(secondPlayer);
+        Assert.NotSame(firstPlayer, secondPlayer);
+        using var changed = ThemeLoader.Load(folder.Folder, text.Replace("[200, 100]", "[400, 200]"), cache);
+        Assert.Same(firstPlayer, changed.Assets.Video((VideoLayer)changed.Spec.Background[0]));
+        Assert.Equal(SKRectI.Create(400, 200), firstPlayer.Destination);
+        Assert.Same(secondPlayer, changed.Assets.Video((VideoLayer)changed.Spec.Background[1]));
+        Assert.Same(firstPlayer, first.Assets.Video((VideoLayer)first.Spec.Background[0]));
+        Assert.Equal(SKRectI.Create(200, 100), firstPlayer.Destination);
+    }
+
     const string Canvas = "canvas: { orientation: landscape }\n";
     const string Cheap = "half4 main(float2 p) { return half4(0, 0, 1, 1); }";
     const string Red = "half4 main(float2 p) { return half4(1, 0, 0, 1); }";

@@ -20,6 +20,20 @@ public sealed class SensorSnapshot
 
     public IEnumerable<string> Keys => _entries.Keys.Order(StringComparer.Ordinal);
 
+    /// Write and expiry times survive expiry, so diagnostics can see a reading that lived entirely between polls.
+    public bool TryGetWriteTimes(string key, out DateTimeOffset updatedAt, out DateTimeOffset? expiresAt)
+    {
+        if (_entries.TryGetValue(key, out var entry))
+        {
+            updatedAt = entry.UpdatedAt;
+            expiresAt = entry.ExpiresAt;
+            return true;
+        }
+        updatedAt = default;
+        expiresAt = null;
+        return false;
+    }
+
     /// The value, if the key exists and hasn't expired. Missing and expired keys are both "stale".
     public bool TryGet(string key, out SensorValue value)
     {

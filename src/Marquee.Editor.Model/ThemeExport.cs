@@ -17,6 +17,8 @@ public sealed class ThemeExport(ThemeValidator validator, Func<bool>? isElevated
 {
     readonly Func<bool> _isElevated = isElevated ?? ProcessElevation.IsCurrentProcessElevated;
 
+    internal IdentityReader? QueryIdentity { get; set; }
+
     public ThemeReport Write(string themeFolder, string layoutText, string zipPath, bool overwrite = false)
     {
         if (_isElevated()) throw new ThemeSharingException(ThemeSharingFailure.Elevated);
@@ -24,7 +26,7 @@ public sealed class ThemeExport(ThemeValidator validator, Func<bool>? isElevated
         var name = themeFolder;
         string? staging = null;
         string? temporary = null;
-        using var held = new HeldDirectories();
+        using var held = new HeldDirectories(QueryIdentity);
         try
         {
             var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(themeFolder));
@@ -152,7 +154,7 @@ public sealed class ThemeExport(ThemeValidator validator, Func<bool>? isElevated
             throw new ThemeSharingException(ThemeSharingFailure.AlreadyExists, path);
     }
 
-    static void RefuseAliases(string root, IReadOnlyList<string> files, string destination)
+    void RefuseAliases(string root, IReadOnlyList<string> files, string destination)
     {
         if (Identity(destination) is not { } target) return;
         foreach (var file in files.Prepend(ThemeLoader.LayoutFileName))
@@ -162,30 +164,16 @@ public sealed class ThemeExport(ThemeValidator validator, Func<bool>? isElevated
 
     // Paths alone do not recognize hard links or 8.3 aliases. Query identity without reading the on-disk layout:
     // its current editor text is the snapshot even when that file is missing or has pending autosave changes.
-    static FileIdentity? Identity(string path)
+    FileIdentity? Identity(string path)
     {
         if (ReparseTags.Windows.FirstLink(path) is { } link)
             throw new ThemeSharingException(ThemeSharingFailure.UnsafePath, link);
         using var handle = CreateFile(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
             IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero);
         if (handle.IsInvalid && Marshal.GetLastPInvokeError() is ERROR_FILE_NOT_FOUND or ERROR_PATH_NOT_FOUND) return null;
-        CheckHandle(handle, path);
-        if (!ReadIdentity(handle, 18 /* FileIdInfo */, out var identity, Marshal.SizeOf<FileIdentity>()))
-            throw new ThemeSharingException(ThemeSharingFailure.Io, $"{path}: {Marshal.GetPInvokeErrorMessage(Marshal.GetLastPInvokeError())}");
-        return identity;
+        EditorNative.CheckHandle(handle, path, HandleFailure);
+        return EditorNative.Identity(handle, path, HandleFailure, QueryIdentity);
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    readonly struct FileIdentity
-    {
-        readonly ulong _volume;
-        readonly ulong _low;
-        readonly ulong _high;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "GetFileInformationByHandleEx")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    static extern bool ReadIdentity(SafeFileHandle file, int infoClass, out FileIdentity info, int size);
 
     /// Count bytes actually read, not a length observed before copying: a changing file cannot exceed either budget.
     internal static long CopyBounded(Stream input, Stream output, long maxBytes, string file)
@@ -209,40 +197,32 @@ public sealed class ThemeExport(ThemeValidator validator, Func<bool>? isElevated
             OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero);
         try
         {
-            CheckHandle(handle, path);
+            EditorNative.CheckHandle(handle, path, HandleFailure);
             return new FileStream(handle, FileAccess.Read);
         }
         catch { handle.Dispose(); throw; }
     }
 
-    static void CheckHandle(SafeFileHandle handle, string path)
+    static ThemeSharingException HandleFailure(string path, int code) =>
+        new(code is 32 or 33 ? ThemeSharingFailure.InUse : ThemeSharingFailure.Io,
+            $"{path}: {Marshal.GetPInvokeErrorMessage(code)}");
+
+    static void CheckLinks(string path)
     {
-        if (handle.IsInvalid || !GetFileInformationByHandleEx(handle, FileAttributeTagInfo, out var info,
-                Marshal.SizeOf<FILE_ATTRIBUTE_TAG_INFO>()))
-        {
-            var error = Marshal.GetLastPInvokeError();
-            throw new ThemeSharingException(error is 32 or 33 ? ThemeSharingFailure.InUse : ThemeSharingFailure.Io,
-                $"{path}: {Marshal.GetPInvokeErrorMessage(error)}");
-        }
-        if (((FileAttributes)info.FileAttributes).HasFlag(FileAttributes.ReparsePoint) && !ReparseTags.IsCloud(info.ReparseTag))
-            throw new ThemeSharingException(ThemeSharingFailure.UnsafePath, path);
+        if (ReparseTags.Windows.FirstLink(path) is { } link)
+            throw new ThemeSharingException(ThemeSharingFailure.UnsafePath, link);
     }
 
     /// Like ThemeFileDelete, check ancestors and hold the working directory without delete sharing so it cannot be
     /// replaced during the operation. Cloud placeholders (OneDrive) count as files and folders, not links.
-    sealed class HeldDirectories : IDisposable
+    sealed class HeldDirectories(IdentityReader? readIdentity) : IDisposable
     {
         readonly Dictionary<string, SafeFileHandle> _handles = new(StringComparer.OrdinalIgnoreCase);
 
         public void Hold(string path)
         {
             if (_handles.ContainsKey(path)) return;
-            if (ReparseTags.Windows.FirstLink(path) is { } link)
-                throw new ThemeSharingException(ThemeSharingFailure.UnsafePath, link);
-            var handle = CreateFile(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero,
-                OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero);
-            try { CheckHandle(handle, path); }
-            catch { handle.Dispose(); throw; }
+            var handle = EditorNative.Hold(path, CheckLinks, HandleFailure, readIdentity);
             _handles.Add(path, handle);
         }
 

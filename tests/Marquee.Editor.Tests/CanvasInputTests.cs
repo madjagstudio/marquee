@@ -141,17 +141,17 @@ public class CanvasInputTests
     [InlineData(1.2, 1.5)]
     [InlineData(8, 1)]
     [InlineData(8, 1.5)]
-    public void A_box_drawn_on_empty_canvas_selects_what_it_holds_and_shift_click_adds_or_removes(double zoom, double dpiScale) => Sta.Run(() =>
+    public void A_shift_box_over_background_selects_widgets_and_shift_click_adds_or_removes(double zoom, double dpiScale) => Sta.Run(() =>
     {
         using var environment = new TestEnvironment();
         using var editor = new OpenEditor(environment, environment.AddTheme("mine"));
         editor.Zoom(zoom, dpiScale);
         var canvas = editor.Canvas;
 
-        canvas.PointerDown(editor.View(50, 50), ModifierKeys.None, 1);
-        canvas.PointerMove(editor.View(700, 300), ModifierKeys.None);
+        canvas.PointerDown(editor.View(50, 50), ModifierKeys.Shift, 1);
+        canvas.PointerMove(editor.View(700, 300), ModifierKeys.Shift);
         Assert.NotNull(canvas.Overlay.Marquee);
-        canvas.PointerUp(editor.View(700, 300), ModifierKeys.None);
+        canvas.PointerUp(editor.View(700, 300), ModifierKeys.Shift);
 
         Assert.Equal([P("widgets[0]"), P("widgets[1]")], editor.Session.Selection);
         Assert.Null(canvas.Overlay.Marquee);
@@ -166,6 +166,62 @@ public class CanvasInputTests
 
         Assert.True(editor.Model.KeyDown(Key.Escape, ModifierKeys.None));
         Assert.Empty(editor.Session.Selection);
+    });
+
+    [Theory]
+    [InlineData(ModifierKeys.None)]
+    [InlineData(ModifierKeys.Shift)]
+    [InlineData(ModifierKeys.Control)]
+    public void A_widget_hit_replaces_background_selection_even_with_a_modifier(ModifierKeys keys) => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        using var editor = new OpenEditor(environment, environment.AddTheme("mine"));
+        editor.Zoom();
+        editor.Model.Layers.SelectBackground(0);
+        editor.Canvas.PointerDown(editor.View(200, 150), keys, 1);
+        editor.Canvas.PointerUp(editor.View(200, 150), keys);
+        Assert.Equal([P("widgets[0]")], editor.Session.Selection);
+        Assert.Null(editor.Session.SelectedLayer);
+        Assert.Equal(0, editor.Session.History.Count);
+    });
+
+    [Theory]
+    [InlineData(ModifierKeys.Shift)]
+    [InlineData(ModifierKeys.Control)]
+    public void Modifier_click_and_marquee_stay_widget_only_with_a_selected_background(ModifierKeys keys) => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        using var editor = new OpenEditor(environment, environment.AddTheme("mine"));
+        editor.Zoom();
+        editor.Model.Layers.SelectBackground(0);
+        editor.Canvas.PointerDown(editor.View(50, 50), keys, 1);
+        editor.Canvas.PointerUp(editor.View(50, 50), keys);
+        Assert.Empty(editor.Session.Selection);
+        editor.Model.Layers.SelectBackground(0);
+        editor.Canvas.PointerDown(editor.View(50, 50), keys, 1);
+        editor.Canvas.PointerMove(editor.View(700, 300), keys);
+        Assert.NotNull(editor.Canvas.Overlay.Marquee);
+        Assert.False(editor.Session.IsPreviewing);
+        editor.Canvas.PointerUp(editor.View(700, 300), keys);
+        Assert.Equal([P("widgets[0]"), P("widgets[1]")], editor.Session.Selection);
+        Assert.Equal(0, editor.Session.History.Count);
+    });
+
+    [Fact]
+    public void A_selected_background_handle_wins_over_a_foreground_widget() => Sta.Run(() =>
+    {
+        using var environment = new TestEnvironment();
+        var layout = TestEnvironment.Layout.Replace("- fill: \"#000000\"", "- { fill: '#000000', at: [50, 50], size: [150, 100] }");
+        using var editor = new OpenEditor(environment, environment.AddTheme("mine", layout));
+        editor.Zoom(1, 1);
+        editor.Model.Layers.SelectBackground(0);
+        editor.Canvas.PointerDown(editor.View(200, 150), ModifierKeys.None, 1);
+        editor.Canvas.PointerMove(editor.View(250, 170), ModifierKeys.Alt);
+        editor.Canvas.PointerUp(editor.View(250, 170), ModifierKeys.Alt);
+        Assert.Equal(P("background[0]"), editor.Session.SelectedLayer);
+        Assert.Contains("size: [200, 120]", editor.Session.Document.Text);
+        Assert.Equal(SKRect.Create(100, 100, 200, 100), editor.Session.Widget(P("widgets[0]"))!.LocalBounds);
+        Assert.Equal(1, editor.Session.History.Count);
     });
 
     [Fact]

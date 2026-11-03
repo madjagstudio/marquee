@@ -1,3 +1,4 @@
+using System.IO.MemoryMappedFiles;
 using Marquee.Core.Sensors;
 using static Marquee.Providers.Hardware.Tests.HwInfoFixture;
 
@@ -5,6 +6,67 @@ namespace Marquee.Providers.Hardware.Tests;
 
 public class HwInfoSharedMemoryTests
 {
+    [Fact]
+    public void Mutex_timeout_skips_torn_memory_without_refreshing_values_and_recovers_after_release()
+    {
+        var name = $"Marquee-HwInfo-test-{Guid.NewGuid():N}";
+        using var mutex = new Mutex(false, name + "-mutex");
+        var memory = Build(Sensors, Readings);
+        using var map = MemoryMappedFile.CreateNew(name + "-map", memory.Length);
+        using var view = map.CreateViewAccessor();
+        view.WriteArray(0, memory, 0, memory.Length);
+        using var provider = new HwInfoProvider(name + "-mutex", name + "-map");
+        var now = DateTimeOffset.UtcNow;
+        var store = new SensorStore(() => now);
+        provider.Poll(store);
+        Assert.True(store.Snapshot().TryGet("gpu.temp", out _));
+        Assert.NotEmpty(provider.LastReadings);
+        var lastReadings = provider.LastReadings;
+
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        // Mutex ownership is thread-affine; the poll must run on a different thread from the writer.
+        var writer = new Thread(() =>
+        {
+            mutex.WaitOne();
+            try
+            {
+                view.Write(0, 0u); // An unfinished update with an invalid signature.
+                held.Set();
+                release.Wait();
+                view.WriteArray(0, memory, 0, memory.Length);
+            }
+            finally { mutex.ReleaseMutex(); }
+        });
+        writer.Start();
+        try
+        {
+            Assert.True(held.Wait(TimeSpan.FromSeconds(5)));
+            now += TimeSpan.FromSeconds(1);
+            provider.Poll(store);
+            Assert.True(store.Snapshot().TryGet("gpu.temp", out _));
+            Assert.Single(store.Snapshot().History("gpu.temp"));
+            Assert.Same(lastReadings, provider.LastReadings);
+
+            now += LibreHardwareMonitorProvider.Ttl;
+            provider.Poll(store);
+            Assert.False(store.Snapshot().TryGet("gpu.temp", out _));
+            Assert.Single(store.Snapshot().History("gpu.temp"));
+            Assert.Same(lastReadings, provider.LastReadings);
+        }
+        finally
+        {
+            release.Set();
+            Assert.True(writer.Join(TimeSpan.FromSeconds(5)));
+        }
+
+        provider.Poll(store);
+        Assert.True(store.Snapshot().TryGet("gpu.temp", out var recovered));
+        Assert.Equal(58, recovered.Number);
+        Assert.Equal(2, store.Snapshot().History("gpu.temp").Count);
+        Assert.NotEmpty(provider.LastReadings);
+    }
+
     static readonly string[] Sensors =
     [
         "System: ASUS ROG STRIX X670E-E",

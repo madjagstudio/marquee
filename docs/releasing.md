@@ -123,9 +123,115 @@ WiX stays on 5.0.2: v6 adds the Open Source Maintenance Fee. WiX's validation (I
 on. `build.ps1 -SkipValidation` exists only for a PC where the Windows Installer service can't run it: never build a
 release with it.
 
+## Hardware check before signing or publishing
+
+Starting with 0.1.5, every release requires hardware evidence from an elevated terminal on the maintainer's PC.
+
+### Identify the candidate
+
+Use the exact candidate CLI by absolute path, never an older `marquee` found on PATH. For a workflow-built release,
+extract the candidate CLI zip from that draft. Check any replacement candidate again. Only a capture from this PC
+counts; CI results and fake-source tests don't.
+
+Pass the maintainer's baseline file of expected keys as `-Expected`. Before the first sign-off, the maintainer reviews
+it and adds every CPU, RAM, fan and GPU key confirmed on this PC. List only confirmed keys: the key reference lists
+keys this hardware may not have.
+
+### Capture and compare
+
+From the checkout root, set `$candidate` to the absolute path of the candidate's built `marquee.exe` and `$baseline`
+to the baseline file, then capture unassisted LHM followed by effective LHM plus fallback. See the
+[README's CLI notes](../README.md#hardware-sensors) for `--primary-only` and `--keys-only`.
+
+```powershell
+New-Item -ItemType Directory -Force artifacts/hardware-check
+& $candidate sensors --sensors lhm --primary-only --keys-only 1> artifacts/hardware-check/lhm.keys 2> artifacts/hardware-check/lhm.log
+$lhmExit = $LASTEXITCODE
+if ($lhmExit -ne 0) { throw "Unassisted LHM capture failed: $lhmExit" }
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/compare-hardware-keys.ps1 -Expected $baseline -Actual artifacts/hardware-check/lhm.keys
+$lhmDiffExit = $LASTEXITCODE
+if ($lhmDiffExit -eq 2) { throw "Invalid LHM evidence; recapture before continuing." }
+if ($lhmDiffExit -eq 1) { Write-Warning "LHM keys are missing; review the comparison." }
+if ($lhmDiffExit -notin @(0, 1)) { throw "Unexpected LHM comparison exit: $lhmDiffExit" }
+& $candidate sensors --sensors lhm --keys-only 1> artifacts/hardware-check/effective.keys 2> artifacts/hardware-check/effective.log
+$effectiveExit = $LASTEXITCODE
+if ($effectiveExit -ne 0) { throw "Effective hardware capture failed: $effectiveExit" }
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/compare-hardware-keys.ps1 -Expected $baseline -Actual artifacts/hardware-check/effective.keys
+$effectiveDiffExit = $LASTEXITCODE
+if ($effectiveDiffExit -eq 2) { throw "Invalid effective evidence; recapture before continuing." }
+if ($effectiveDiffExit -eq 1) { Write-Warning "Effective keys are missing; review the comparison." }
+if ($effectiveDiffExit -notin @(0, 1)) { throw "Unexpected effective comparison exit: $effectiveDiffExit" }
+& $candidate sensors --sensors hwinfo --no-claude-usage --raw 1> artifacts/hardware-check/hwinfo.raw.txt 2> artifacts/hardware-check/hwinfo.log
+$hwinfoExit = $LASTEXITCODE
+if ($hwinfoExit -ne 0) { throw "HWiNFO raw capture failed: $hwinfoExit" }
+```
+
+Check that the raw HWiNFO labels, units and devices match the fallback readings. See the
+[comparison script header](../tools/compare-hardware-keys.ps1) for exit codes.
+Windows PowerShell 5.1 redirects stdout as UTF-16; the script accepts that encoding as well as UTF-8.
+
+### Resolve missing keys
+
+Review newly reported keys for the baseline. Don't remove a missing key just to pass. Investigate missing LHM keys
+even when fallback supplies them. Block publication for any unexplained loss; shipping with an explained LHM loss
+needs working fallback and the maintainer's approval. An empty capture, an unavailable PC or hardware, or HWiNFO
+failing to start is not a pass: fix the cause, capture again and repeat the comparisons.
+
+### Check recovery
+
+Use a disposable copy of the current theme that binds the same `gpu.temp` key.
+Create this disposable config, with `sensors` set to the source under test:
+
+```yaml
+sensors: lhm
+http: off
+providers: { claude: off, claude_usage: off, codex: off, fps: off }
+lconnect: { handover: off }
+ring: off
+updates: off
+```
+
+Use `lhm` to test automatic fallback or `hwinfo` to test HWiNFO alone.
+Replace the placeholders below with the theme copy, config file and disposable frames folder:
+
+```powershell
+& $candidate run <theme-copy> --config <config> --sink <frames> --fps 1 --no-http --no-claude-usage --no-fps 1> run.log 2> run.err.log
+```
+
+For the fallback check, `gpu.temp` must be unavailable from LHM.
+Inspect the frames and logs for these passing results:
+
+- The display shows several changing temperature samples.
+- The log reports fallback activation once for `gpu.temp`.
+- The raw HWiNFO data has the correct labels and units for the intended card.
+- Other LHM keys keep their fresh values.
+
+Stop HWiNFO or disable shared memory while LHM still cannot supply the key.
+The reading must expire within 5 seconds.
+The warning follows after the 30-second grace period, so allow about 35 seconds in all.
+Starting HWiNFO again must restore the display without a theme edit.
+Restore the maintainer's original HWiNFO state afterward.
+Do not take over the screen or edit the installed configuration.
+
+Returning-LHM behavior may be covered with fake sources if the installed driver cannot recover safely. Observe
+actual Windows driver versions at startup. If the GPU driver version changed since the last startup, note the log
+line that reports it and any missing-GPU warning that mentions it. Do not install or downgrade a driver to force a
+change.
+
+### Record the decision
+
+Keep raw captures and machine-specific evidence private. Before signing or publishing, the maintainer reviews
+and records:
+
+- Candidate version/revision and absolute path, plus baseline revision.
+- Machine setup: Windows adapter versions, elevation, selected sources and HWiNFO/shared-memory state.
+- Capture paths and capture/comparison exit codes, with missing or added keys and explanations.
+- Recovery results and the release decision.
+
 ## Signing a release
 
-1. Get the key file: the copy on the maintainer's PC, or one saved from the password manager.
+1. Complete the [hardware check](#hardware-check-before-signing-or-publishing), then get the key file: the copy on
+   the maintainer's PC, or one saved from the password manager.
 2. Sign the release files:
 
    ```powershell
@@ -151,7 +257,8 @@ runs with `dry_run` unchecked are refused: only a tag push creates a release dra
 
 Once the tag workflow succeeds, use a checkout of that tag on the maintainer's PC, with the .NET 8 SDK and GitHub CLI
 installed and `gh` authenticated for this repository. Get the encrypted key from the maintainer's PC or the password
-manager, then run from the repository root:
+manager. Complete the [hardware check](#hardware-check-before-signing-or-publishing) using that draft's candidate
+and record the maintainer's decision before running the following command, which signs and publishes:
 
 ```powershell
 tools\publish-release.ps1 -Tag v0.1.0 -Key D:\marquee-release-key.pem

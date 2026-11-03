@@ -17,6 +17,68 @@ public class ThemeExportTests
     static string TextReference(string path) => Layout +
         $"widgets:\n  - {{ type: text, at: [0, 0], size: [200, 40], text: '{path}' }}\n";
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(50)]
+    public void Export_holds_source_asset_and_destination_folders_until_publication_finishes(int identityError)
+    {
+        using var root = new TempFolder();
+        var source = Directory.CreateDirectory(root.Combine("source")).FullName;
+        var assets = Directory.CreateDirectory(Path.Combine(source, "assets")).FullName;
+        var output = Directory.CreateDirectory(root.Combine("output")).FullName;
+        var layout = ShaderLayout.Replace("glow.sksl", "assets/glow.sksl");
+        File.WriteAllText(Path.Combine(source, "layout.yaml"), layout);
+        File.WriteAllText(Path.Combine(assets, "glow.sksl"), Shader);
+        var checks = 0;
+        var validator = new ThemeValidator((_, _, _) =>
+        {
+            foreach (var folder in new[] { assets, source, output })
+            {
+                Assert.Throws<IOException>(() => Directory.Move(folder, folder + "-moved"));
+                var error = Assert.Throws<IOException>(() => Directory.Delete(folder));
+                Assert.Equal(32, error.HResult & 0xFFFF); // Sharing violation, not merely a nonempty directory.
+            }
+            checks++;
+            return TimeSpan.Zero;
+        }, (_, _) => new(TimeSpan.Zero, TimeSpan.Zero), ThemeLimits.Default);
+
+        var export = new ThemeExport(validator, () => false) { QueryIdentity = EditorNativeTests.Reader(identityError) };
+        var report = export.Write(source, layout, Path.Combine(output, "theme.zip"));
+
+        Assert.Equal(0, report.Errors);
+        Assert.True(checks > 0);
+        using (var archive = ZipFile.OpenRead(Path.Combine(output, "theme.zip")))
+            Assert.NotNull(archive.GetEntry("assets/glow.sksl"));
+        foreach (var folder in new[] { assets, source, output })
+        {
+            Directory.Move(folder, folder + "-moved");
+            Assert.True(Directory.Exists(folder + "-moved"));
+            Directory.Delete(folder + "-moved", recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(50)]
+    [InlineData(87)]
+    public void Overwrite_uses_legacy_identity_when_FileIdInfo_is_unsupported(int identityError)
+    {
+        using var source = TempTheme.With(Layout);
+        using var output = new TempFolder();
+        var path = output.Combine("existing.zip");
+        File.WriteAllText(path, "old archive");
+        var before = Snapshot(source.Folder);
+        var export = new ThemeExport(Validator(), () => false) { QueryIdentity = EditorNativeTests.Reader(identityError) };
+
+        Assert.Equal(0, export.Write(source.Folder, Layout, path, overwrite: true).Errors);
+
+        using var archive = ZipFile.OpenRead(path);
+        using var reader = new StreamReader(Assert.Single(archive.Entries).Open());
+        Assert.Equal(Layout, reader.ReadToEnd());
+        Assert.Equal(before, Snapshot(source.Folder));
+        Assert.Equal([path], Directory.GetFiles(output.Path));
+    }
+
     [Fact]
     public void Read_only_referenced_assets_can_be_exported()
     {
@@ -210,9 +272,11 @@ public class ThemeExportTests
     }
 
     [Theory]
-    [InlineData("layout.yaml")]
-    [InlineData("data.txt")]
-    public void Output_cannot_be_a_hard_link_to_a_source_file(string file)
+    [InlineData("layout.yaml", 0)]
+    [InlineData("data.txt", 0)]
+    [InlineData("layout.yaml", 50)]
+    [InlineData("data.txt", 50)]
+    public void Output_cannot_be_a_hard_link_to_a_source_file(string file, int identityError)
     {
         using var source = TempTheme.With(Layout);
         using var output = new TempFolder();
@@ -220,7 +284,7 @@ public class ThemeExportTests
         var path = output.Combine("alias.zip");
         Assert.True(CreateHardLink(path, Path.Combine(source.Folder, file), IntPtr.Zero));
         var before = Snapshot(source.Folder);
-        var ex = Assert.Throws<ThemeSharingException>(() => new ThemeExport(Validator(), () => false)
+        var ex = Assert.Throws<ThemeSharingException>(() => new ThemeExport(Validator(), () => false) { QueryIdentity = EditorNativeTests.Reader(identityError) }
             .Write(source.Folder, TextReference("data.txt"), path, true));
         Assert.Equal(ThemeSharingFailure.UnsafePath, ex.Failure);
         Assert.Equal(before, Snapshot(source.Folder));

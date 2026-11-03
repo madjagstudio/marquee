@@ -40,7 +40,7 @@ static class ShaderAssets
 
         var cost = cache is null
             ? Cost(effect, layer, canvas, fps, probe)
-            : compiled.Cost(ShaderPainter.RenderSize(layer, canvas), fps, () => Cost(effect, layer, canvas, fps, probe));
+            : compiled.Cost(ShaderPainter.RenderSizeForCanvas(layer, canvas), fps, () => Cost(effect, layer, canvas, fps, probe));
         if (TooSlow(cost, fps) is { } slow)
         {
             if (cache is null) effect.Dispose();

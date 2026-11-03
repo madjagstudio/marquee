@@ -187,7 +187,7 @@ public class VisualControlsTests
     {
         using var environment = new TestEnvironment();
         using var editor = new OpenEditor(environment, environment.AddTheme("clock", "canvas: { orientation: landscape }\nwidgets: []\n"));
-        editor.Session.Apply(new Model.AddModule(Model.ModuleLibrary.All.Single(module => module.Name == "Clock and date")));
+        editor.Session.Apply(new Model.AddModule(Model.ModuleLibrary.All.Single(module => module.Id == "clock-date")));
         Assert.Equal([OpenEditor.P("widgets[0]")], editor.Session.Selection);
         var window = Show(editor.Model.Properties);
         try

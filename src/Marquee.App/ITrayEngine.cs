@@ -29,8 +29,14 @@ interface ITrayEngine : IDisposable
     string? ThemeError { get; }
 
     /// What the user should know is wrong, one line each: config.yaml errors, a theme that can't be found or doesn't
-    /// load, a provider that is off for a reason or failing right now (MarqueeEngine.ProviderProblems).
+    /// load, a provider that is off for a reason or failing right now, or missing readings used by the current theme.
     IReadOnlyList<string> Problems { get; }
+
+    /// Recoverable missing readings, including each key and its expected source, as a thread-safe snapshot.
+    IReadOnlyList<string> MissingSensorProblems { get; }
+
+    /// Missing key names for compact status text, in the same ordinal order as the full diagnostic messages.
+    IReadOnlyList<string> MissingSensorKeys { get; }
 
     /// Whether the tray runs as administrator, as its logon task starts it. Taking the screen from L-Connect and
     /// installing updates need it.

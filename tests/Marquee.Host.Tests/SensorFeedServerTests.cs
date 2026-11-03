@@ -148,17 +148,157 @@ public class SensorFeedServerTests
     }
 
     [Fact]
-    public void The_client_refuses_a_pipe_owned_by_someone_else()
+    public async Task The_client_refuses_a_pipe_owned_by_someone_else()
     {
-        var store = new SensorStore(() => T0);
-        store.Set("cpu.temp", 52);
+        using var send = new ManualResetEventSlim();
+        var sendTimedOut = 0;
+        var store = new SensorStore(() =>
+        {
+            if (!send.Wait(Patience)) Interlocked.Exchange(ref sendTimedOut, 1);
+            return T0;
+        });
         var pipes = UniquePipes();
-        using var server = Server(store, pipes);
+        var log = new ListLog();
+        using var server = Server(store, pipes, log: log);
         var someoneElse = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
 
-        Assert.Null(new SensorFeedClient(pipes, someoneElse).TryReadValues(Patience));
-        Assert.Null(new SensorFeedClient(pipes, someoneElse).TryReadHistory(Patience));
-        Assert.NotNull(new SensorFeedClient(pipes).TryReadValues(Patience));
+        try
+        {
+            var untrusted = new SensorFeedClient(pipes, someoneElse);
+            Assert.Equal(SensorFeedStatus.NotTrusted, (await untrusted.ReadValuesAsync(Patience)).Status);
+            Assert.Equal(SensorFeedStatus.NotTrusted, (await untrusted.ReadHistoryAsync(Patience)).Status);
+        }
+        finally
+        {
+            // Both clients have closed before either pipe can start writing.
+            send.Set();
+        }
+
+        var trusted = new SensorFeedClient(pipes);
+        Assert.Equal(SensorFeedStatus.Ok, (await trusted.ReadValuesAsync(Patience)).Status);
+        Assert.Equal(SensorFeedStatus.Ok, (await trusted.ReadHistoryAsync(Patience)).Status);
+        Assert.Equal(0, Volatile.Read(ref sendTimedOut));
+        Assert.Empty(log.Entries);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_pipe_name_stays_present_across_an_early_disconnect(bool history)
+    {
+        var time = new ManualTime(T0);
+        var pipes = UniquePipes();
+        var log = new ListLog();
+        using var server = Server(new SensorStore(), pipes, time,
+            Limits(Timeout.InfiniteTimeSpan) with { ConnectionsPerSecond = 1 }, log);
+        var name = history ? pipes.History : pipes.Values;
+        Assert.True(PipeNative.Exists(name));
+        using (var client = new NamedPipeClientStream(".", name, PipeDirection.In))
+            client.Connect(Patience);
+
+        // With no write timer, the next timer means connection cleanup has finished:
+        // either the rate limit (correct) or the recreate delay (the regression).
+        // The frozen clock keeps that state observable instead of racing a retry.
+        Assert.True(Wait.Until(() => time.PendingTimers == 1), "the server never finished the connection");
+        Assert.True(PipeNative.Exists(name));
+        Assert.Empty(log.Entries);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_second_server_cannot_claim_the_name_after_an_early_disconnect(bool history)
+    {
+        var time = new ManualTime(T0);
+        var pipes = UniquePipes();
+        using var server = Server(new SensorStore(), pipes, time,
+            Limits(Timeout.InfiniteTimeSpan) with { ConnectionsPerSecond = 1 });
+        var name = history ? pipes.History : pipes.Values;
+        using (var client = new NamedPipeClientStream(".", name, PipeDirection.In))
+            client.Connect(Patience);
+
+        Assert.True(Wait.Until(() => time.PendingTimers == 1), "the server never finished the connection");
+        // With the sole instance occupied, Windows reports pipe-busy even for firstInstance.
+        // The held-name retry test below uses a spare slot to exercise access-denied as well.
+        var squatter = Record.Exception(() => new NamedPipeServerStream(name, PipeDirection.Out,
+            NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous).Dispose());
+        Assert.True(squatter is IOException or UnauthorizedAccessException, $"another server took the name: {squatter}");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_client_leaving_before_the_first_wait_does_not_strand_the_pipe(bool history)
+    {
+        var time = new ManualTime(T0);
+        var pipes = UniquePipes();
+        var store = new SensorStore(() => T0);
+        store.Set("cpu.temp", 52);
+        var limits = Limits(Timeout.InfiniteTimeSpan) with { ConnectionsPerSecond = 1 };
+        var log = new ListLog();
+        using var server = new SensorFeedServer(store, log, time, pipes, limits);
+        var name = history ? pipes.History : pipes.Values;
+        var feed = new SensorFeedServer.FeedPipe(server, name,
+            () => history ? SensorFeedContent.History(store.Snapshot(), limits.MaxHistoryBytes)
+                : SensorFeedContent.Values(store.Snapshot(), limits.MaxValuesBytes), TimeSpan.Zero);
+        Assert.True(feed.TryCreate());
+        using var stop = new CancellationTokenSource();
+        Task? serving = null;
+        try
+        {
+            // Deliberately split Start's create/serve sequence: the client has closed before
+            // the first WaitForConnectionAsync, which throws a real broken-pipe IOException.
+            using (var leaving = new NamedPipeClientStream(".", name, PipeDirection.In))
+                leaving.Connect(Patience);
+            serving = feed.Serve(stop.Token);
+
+            Assert.True(Wait.Until(() => time.PendingTimers == 1), "the server never finished the connection");
+            Assert.True(PipeNative.Exists(name), "recovery left the pipe absent while waiting");
+            time.Advance(TimeSpan.FromSeconds(1));
+            var client = new SensorFeedClient(pipes);
+            if (history)
+            {
+                var result = await client.ReadHistoryAsync(Patience);
+                Assert.Equal(SensorFeedStatus.Ok, result.Status);
+                Assert.Equal([52.0], result.Message!.History["cpu.temp"]);
+            }
+            else
+            {
+                var result = await client.ReadValuesAsync(Patience);
+                Assert.Equal(SensorFeedStatus.Ok, result.Status);
+                Assert.Equal(52, result.Message!.Values["cpu.temp"].Number);
+            }
+            Assert.Empty(log.Entries);
+        }
+        finally
+        {
+            stop.Cancel();
+            // Even failed setup must let Serve dispose its pipe.
+            await (serving ?? feed.Serve(stop.Token)).WaitAsync(Patience);
+        }
+    }
+
+    [Fact]
+    public async Task A_client_leaving_during_the_send_keeps_the_pipe_for_the_next_reader()
+    {
+        var time = new ManualTime(T0);
+        var pipes = UniquePipes();
+        var log = new ListLog();
+        using var server = Server(BigStore(), pipes, time,
+            Limits(Timeout.InfiniteTimeSpan) with { ConnectionsPerSecond = 1 }, log);
+        using (var client = new NamedPipeClientStream(".", pipes.Values, PipeDirection.In, PipeOptions.Asynchronous))
+        {
+            using var timeout = new CancellationTokenSource(Patience);
+            await client.ConnectAsync(timeout.Token);
+            // Prove the large write started, then leave almost all of it unread.
+            await client.ReadExactlyAsync(new byte[1], timeout.Token);
+        }
+
+        Assert.True(Wait.Until(() => time.PendingTimers == 1), "the server never finished the connection");
+        Assert.True(PipeNative.Exists(pipes.Values));
+        Assert.Empty(log.Entries);
+        time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(SensorFeedStatus.Ok, (await new SensorFeedClient(pipes).ReadValuesAsync(Patience)).Status);
     }
 
     [Fact]
@@ -194,23 +334,41 @@ public class SensorFeedServerTests
     }
 
     [Fact]
-    public void A_client_that_never_reads_is_dropped_at_the_write_timeout()
+    public async Task A_client_that_stops_reading_is_dropped_at_the_write_timeout()
     {
+        var time = new ManualTime(T0);
+        var limits = Limits();
         var store = BigStore();
         var pipes = UniquePipes();
-        using var server = Server(store, pipes);
+        using var server = Server(store, pipes, time, limits);
 
-        using var stuck = new NamedPipeClientStream(".", pipes.Values, PipeDirection.In);
-        stuck.Connect(Patience);
+        using var stuck = new NamedPipeClientStream(".", pipes.Values, PipeDirection.In, PipeOptions.Asynchronous);
+        using var timeout = new CancellationTokenSource(Patience);
+        await stuck.ConnectAsync(timeout.Token);
+        // Prove the write has started, then leave almost all of the frame unread.
+        await stuck.ReadExactlyAsync(new byte[1], timeout.Token);
+        Assert.Equal(1, time.PendingTimers);
+        var client = new SensorFeedClient(pipes);
+        Assert.Equal(SensorFeedStatus.Busy, (await client.ReadValuesAsync(TimeSpan.FromMilliseconds(100))).Status);
 
-        // The render loop's side of the store is never held up by the stuck client.
-        var clock = Stopwatch.StartNew();
-        store.Set("cpu.temp", 52);
-        Assert.True(store.Snapshot().TryGet("cpu.temp", out _));
-        Assert.True(clock.Elapsed < Quickly, $"the store was held for {clock.Elapsed}");
+        // Keep the write deadline frozen: a store lock held during the send must fail
+        // this bound rather than being released by the server's 300 ms timeout.
+        await Task.Run(() =>
+        {
+            store.Set("cpu.temp", 52);
+            Assert.True(store.Snapshot().TryGet("cpu.temp", out _));
+        }).WaitAsync(TimeSpan.FromSeconds(2));
 
-        // The next client gets in once the server gives up on the stuck one.
-        var values = new SensorFeedClient(pipes).TryReadValues(Patience);
+        var beforeDeadline = limits.WriteTimeout - TimeSpan.FromMilliseconds(1);
+        time.Advance(beforeDeadline);
+        Assert.Equal(SensorFeedStatus.Busy, (await client.ReadValuesAsync(TimeSpan.FromMilliseconds(100))).Status);
+        Assert.Equal(1, time.PendingTimers);
+
+        // Only advancing through the deadline drops the still-open stuck client.
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        var result = await client.ReadValuesAsync(Patience);
+        Assert.Equal(SensorFeedStatus.Ok, result.Status);
+        var values = result.Message;
         Assert.NotNull(values);
         Assert.Equal(52, values.Values["cpu.temp"].Number);
     }
@@ -324,15 +482,24 @@ public class SensorFeedServerTests
         Assert.Null(new SensorFeedClient(pipes).TryReadValues(TimeSpan.FromMilliseconds(100)));
     }
 
-    [Fact]
-    public void A_pipe_name_another_process_holds_is_reported_once_and_retried()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void A_pipe_name_another_process_holds_is_reported_once_and_retried(int maxInstances)
     {
         var time = new ManualTime(T0);
         var store = new SensorStore(() => T0);
         store.Set("cpu.temp", 52);
         var pipes = UniquePipes();
         var log = new ListLog();
-        var held = new NamedPipeServerStream(pipes.Values, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var held = new NamedPipeServerStream(pipes.Values, PipeDirection.Out, maxInstances,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        // A full pipe fails with IOException first. Leaving a spare slot reaches the
+        // first-instance access check, so the server must also handle UnauthorizedAccessException.
+        var refusal = Record.Exception(() =>
+            UserPipe.CreateServer(pipes.Values, PipeDirection.Out, maxInstances: 1, firstInstance: true).Dispose());
+        if (maxInstances == 1) Assert.IsType<IOException>(refusal);
+        else Assert.IsType<UnauthorizedAccessException>(refusal);
         using var server = Server(store, pipes, time, log: log);
         Assert.True(Wait.Until(() => log.Entries.Count > 0));
 

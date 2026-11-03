@@ -12,7 +12,7 @@ public sealed class TaskCommandTests : IDisposable
 {
     /// Stands in for marquee.exe's folder, where the installer puts MarqueeTray.exe.
     readonly string _folder = Directory.CreateDirectory(
-        Path.Combine(Path.GetTempPath(), "marquee-task-" + Guid.NewGuid().ToString("N")[..8])).FullName;
+        Path.Combine(Path.GetTempPath(), "marquee-task-" + Guid.NewGuid().ToString("N"))).FullName;
 
     static readonly string NotFound = $"ERROR: {new Win32Exception(2).Message}.";
 

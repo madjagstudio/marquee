@@ -23,6 +23,18 @@ public sealed partial class MainViewModel
     public RelayCommand ExportThemeCommand { get; private set; } = null!;
     bool _exportingTheme;
 
+    public string ExportThemeToolTip => _exportingTheme ? Strings.ExportThemeBusyTip
+        : IsReadOnly ? Strings.ExportThemeReadOnlyTip
+        : _workspace?.Session.IsPaused == true ? Strings.ExportThemePausedTip
+        : Canvas.IsDragging ? Strings.ExportThemeDraggingTip
+        : Strings.ExportThemeTip;
+
+    void RefreshExportTheme()
+    {
+        ExportThemeCommand.Refresh();
+        Raise(nameof(ExportThemeToolTip));
+    }
+
     /// The theme menu's actions on the open theme, after the themes and the examples: clean up its unused files, and put
     /// it back as it was opened (asked first; the banner offers it too while paused, and "Keep editing" doesn't hide this).
     public IReadOnlyList<MenuChoice> ThemeActions() =>
@@ -52,7 +64,7 @@ public sealed partial class MainViewModel
         AddImageCommand.Refresh();
         AddVideoCommand.Refresh();
         CleanUpCommand.Refresh();
-        ExportThemeCommand.Refresh();
+        RefreshExportTheme();
     }
 
     /// Export a snapshot of the current document and its referenced assets.
@@ -60,7 +72,7 @@ public sealed partial class MainViewModel
     {
         if (_workspace is not { } workspace || !CanEdit || _exportingTheme) return;
         _exportingTheme = true;
-        ExportThemeCommand.Refresh();
+        RefreshExportTheme();
         try
         {
             var folder = workspace.Session.Folder;
@@ -86,7 +98,7 @@ public sealed partial class MainViewModel
         finally
         {
             _exportingTheme = false;
-            ExportThemeCommand.Refresh();
+            RefreshExportTheme();
         }
     }
 

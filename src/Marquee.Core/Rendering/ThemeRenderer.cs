@@ -43,7 +43,14 @@ public sealed class ThemeRenderer : IDisposable
     /// `standIns` maps each copy, by reference, to the theme's widget it stands in for, so it keeps that widget's clip,
     /// drawn in its new box, and its smoothing; a group holding one is a copy too. Widgets not in it draw as they are.
     public SKImage Render(SensorSnapshot sensors, TimeSpan time, IReadOnlyList<WidgetSpec> widgets,
-        IReadOnlyDictionary<WidgetSpec, WidgetSpec> standIns)
+        IReadOnlyDictionary<WidgetSpec, WidgetSpec> standIns) =>
+        Render(sensors, time, widgets, standIns, _theme.Spec.Background, RenderContext.NoBackgroundStandIns);
+
+    /// A drag preview with background copies too. Geometry and settings come from the copies; asset ownership
+    /// stays with the original layers in the reference-equality map, just as it does for widget stand-ins.
+    public SKImage Render(SensorSnapshot sensors, TimeSpan time, IReadOnlyList<WidgetSpec> widgets,
+        IReadOnlyDictionary<WidgetSpec, WidgetSpec> standIns, IReadOnlyList<BackgroundLayer> background,
+        IReadOnlyDictionary<BackgroundLayer, BackgroundLayer> backgroundStandIns)
     {
         var canvas = _surface.Canvas;
         canvas.Clear(SKColors.Black);
@@ -52,18 +59,40 @@ public sealed class ThemeRenderer : IDisposable
         {
             Locale = Locale ?? TimeLocale.Pc,
             StandIns = standIns,
+            BackgroundStandIns = backgroundStandIns,
             Gpu = Gpu,
         };
-        BackgroundPainter.Paint(ctx, _theme.Spec.Background, SKRect.Create(Size.Width, Size.Height));
+        var design = _theme.Spec.Canvas.Size;
+        foreach (var layer in background)
+        {
+            canvas.Save();
+            try
+            {
+                // Existing themes frame backgrounds in output pixels, independent of the widget preview crop.
+                if (layer.HasPlacement) ApplyView(canvas);
+                BackgroundPainter.Paint(ctx, layer, layer.HasPlacement
+                    ? SKRect.Create(design.Width, design.Height)
+                    : SKRect.Create(Size.Width, Size.Height));
+            }
+            finally { canvas.Restore(); }
+        }
         canvas.Save();
-        canvas.Scale(Size.Width / _viewBox.Width, Size.Height / _viewBox.Height);
-        canvas.Translate(-_viewBox.Left, -_viewBox.Top);
-        foreach (var widget in widgets)
-            WidgetPainter.Paint(ctx, widget, StyleSpec.Empty);
-        canvas.Restore();
+        try
+        {
+            ApplyView(canvas);
+            foreach (var widget in widgets)
+                WidgetPainter.Paint(ctx, widget, StyleSpec.Empty);
+        }
+        finally { canvas.Restore(); }
 
         canvas.Flush();
         return _surface.Snapshot();
+    }
+
+    void ApplyView(SKCanvas canvas)
+    {
+        canvas.Scale(Size.Width / _viewBox.Width, Size.Height / _viewBox.Height);
+        canvas.Translate(-_viewBox.Left, -_viewBox.Top);
     }
 
     public void Dispose()

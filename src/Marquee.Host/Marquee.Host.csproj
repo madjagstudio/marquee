@@ -27,5 +27,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Marquee.Host.Tests" />
+    <InternalsVisibleTo Include="Marquee.Cli.Tests" />
   </ItemGroup>
 </Project>

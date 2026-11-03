@@ -1,4 +1,5 @@
 using System.Text;
+using Marquee.Core.Rendering;
 using Marquee.Core.Tests.TestSupport;
 using Marquee.Core.Themes;
 using SkiaSharp;
@@ -8,6 +9,23 @@ namespace Marquee.Core.Tests;
 /// A shader layer whose test frame says it can't keep up with the theme's frame rate is skipped when the theme loads.
 public class ShaderCostTests
 {
+    [Theory]
+    [InlineData(200, 100, 0.5, 100, 50)]
+    [InlineData(201.4, 101.4, 0.5, 101, 51)]
+    [InlineData(1, 1, 0.25, 1, 1)]
+    public void Box_size_is_resolved_before_scale_and_rounding_and_probes_still_receive_the_design_canvas(
+        float width, float height, float scale, int expectedWidth, int expectedHeight)
+    {
+        var geometry = FormattableString.Invariant($"  - {{ shader: s.sksl, size: [{width}, {height}], at: [-30, 40], rotate: 90, scale: {scale} }}");
+        using var folder = Theme(geometry, 30, ("s.sksl", Cheap));
+        var probe = new FakeProbe(0);
+        using var theme = ThemeLoader.Load(folder.Folder, null, probe.Measure, TestProbes.Free);
+        var call = Assert.Single(probe.Calls);
+        Assert.Equal(new SKSizeI(1920, 480), call.Canvas);
+        Assert.Equal((expectedWidth, expectedHeight), ShaderPainter.RenderSizeForCanvas(call.Layer, call.Canvas));
+        Assert.Equal((expectedWidth, expectedHeight), ShaderPainter.RenderSize(call.Layer, new SKSize(width, height)));
+    }
+
     const string Cheap = "half4 main(float2 p) { return half4(0, 0, 1, 1); }";
 
     /// 160 sin() calls a pixel: about 2 s a full frame on the CPU, far over any frame budget.

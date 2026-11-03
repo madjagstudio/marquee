@@ -8,13 +8,32 @@ namespace Marquee.Providers.Hardware;
 public sealed class HwInfoProvider : ISensorProvider, IRawReadings
 {
     const string MutexName = @"Global\HWiNFO_SM2_MUTEX";
+    readonly string _mutexName;
+    readonly string _mapName;
+
+    public HwInfoProvider() : this(MutexName, HwInfoSharedMemory.MapName) { }
+
+    // Isolated named objects let tests exercise the real read without touching a running HWiNFO instance.
+    internal HwInfoProvider(string mutexName, string mapName)
+    {
+        _mutexName = mutexName;
+        _mapName = mapName;
+    }
 
     public string Name => "Hardware sensors (HWiNFO)";
     public TimeSpan Interval => TimeSpan.FromSeconds(1);
 
     public IReadOnlyList<RawReading> LastReadings { get; private set; } = [];
 
-    public void Poll(SensorStore store) => Poll(store, ReadSharedMemory());
+    public void Poll(SensorStore store)
+    {
+        var memory = ReadSharedMemory();
+        if (memory is null)
+        {
+            return; // No new sample: leave stored values to expire at their existing TTL.
+        }
+        Poll(store, memory);
+    }
 
     /// The poll after the read, apart so tests can feed it shared memory of their own.
     internal void Poll(SensorStore store, ReadOnlySpan<byte> memory)
@@ -29,9 +48,9 @@ public sealed class HwInfoProvider : ISensorProvider, IRawReadings
     public void Dispose() { }
 
     /// HWiNFO holds its mutex while it rewrites the block; take it briefly so a read never sees half an update.
-    static byte[] ReadSharedMemory()
+    byte[]? ReadSharedMemory()
     {
-        using var mutex = Mutex.TryOpenExisting(MutexName, out var existing) ? existing : null;
+        using var mutex = Mutex.TryOpenExisting(_mutexName, out var existing) ? existing : null;
         var locked = false;
         try
         {
@@ -44,7 +63,9 @@ public sealed class HwInfoProvider : ISensorProvider, IRawReadings
                 locked = true;
             }
 
-            using var map = MemoryMappedFile.OpenExisting(HwInfoSharedMemory.MapName, MemoryMappedFileRights.Read);
+            if (mutex is not null && !locked) return null;
+
+            using var map = MemoryMappedFile.OpenExisting(_mapName, MemoryMappedFileRights.Read);
             using var view = map.CreateViewStream(0, 0, MemoryMappedFileAccess.Read);
             var memory = new byte[view.Length];
             view.ReadExactly(memory);

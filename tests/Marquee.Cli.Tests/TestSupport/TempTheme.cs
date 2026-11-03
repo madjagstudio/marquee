@@ -8,7 +8,7 @@ sealed class TempTheme : IDisposable
 {
     public TempTheme(string layout)
     {
-        Folder = Path.Combine(Path.GetTempPath(), "marquee-theme-" + Guid.NewGuid().ToString("N")[..8]);
+        Folder = Path.Combine(Path.GetTempPath(), "marquee-theme-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Folder);
         AddFile(ThemeLoader.LayoutFileName, layout);
     }
